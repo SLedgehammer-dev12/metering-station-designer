@@ -164,3 +164,34 @@ This project integrates [Ponytail](https://github.com/DietrichGebert/ponytail) f
   - `/ponytail-gain` — View benchmark impact scoreboard
   - `/ponytail-help` — Quick reference guide
 
+---
+
+## Cross-Cutting Quality Personas (Addy Osmani Skills Integration)
+
+In addition to the 5 Domain Sub-Agents, this repository integrates cross-cutting specialist personas from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills). These personas operate across all modules to enforce SDLC quality gates without modifying physical calculation logic directly:
+
+| Persona | Role | Focus Area | Command / Trigger |
+|---|---|---|---|
+| `code-reviewer` | Staff Engineer | 5-axis review: correctness, readability, architecture, security, performance | `/review` or Phase A of `/ship` |
+| `security-auditor` | Security Engineer | Input validation boundaries, path traversal, CVE audits, ATEX/IECEx safeguards | Phase A of `/ship` |
+| `test-engineer` | QA Engineer | Pytest test strategy, edge-case coverage, Prove-It bug reproduction pattern | Phase A of `/ship` or test design |
+| `web-performance-auditor` | Performance Engineer | Streamlit UI latency, reactive cycle optimization, `@st.cache_data` caching | `/webperf` |
+
+---
+
+## SDLC Lifecycle Orchestration Matrix
+
+Both **OpenCode** and **Antigravity** follow a standardized lifecycle pipeline:
+
+```
+[1. Define: /spec] ➔ [2. Plan: /plan] ➔ [3. Build: /build] ➔ [4. Verify: /test] ➔ [5. Review: /review] ➔ [6. Ship: /ship]
+```
+
+1. **`/spec`** — Writes a structured requirement specification (`SPEC.md`) before writing any code.
+2. **`/plan`** — Breaks down work into vertically-sliced tasks in `tasks/plan.md`.
+3. **`/build [auto]`** — Incremental TDD implementation assigned to the appropriate Domain Sub-Agent.
+4. **`/test`** — Runs pytest test suites, regression gates, and bug reproduction.
+5. **`/review` & `/code-simplify`** — 5-axis Staff Engineer code review and behavior-preserving simplification.
+6. **`/ship` (Parallel Fan-Out Gate)** — Concurrently spawns `code-reviewer`, `security-auditor`, and `test-engineer`, synthesizing a unified Go/No-Go launch decision with a rollback plan.
+
+
