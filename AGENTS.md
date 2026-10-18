@@ -136,3 +136,31 @@ streamlit run streamlit_app/app.py
 | `knowledge/inspection_*.json` | — | — | ✅ Owns | — | — |
 | `knowledge/asme_*.json` `gas_*.json` | — | — | — | — | ✅ Owns |
 | `tests/` | Share | Share | Share | Share | Share |
+
+---
+
+## Ponytail Mode & Lean Development Guidelines
+
+This project integrates [Ponytail](https://github.com/DietrichGebert/ponytail) for both OpenCode and Antigravity:
+- **Core Philosophy:** "The best code is the code never written." Solve the whole problem with the least new code.
+- **Decision Ladder:**
+  1. Does it need to exist (YAGNI)? Skip unrequested features.
+  2. Already in codebase? Reuse existing helpers and patterns.
+  3. Standard library or platform feature?
+  4. Installed dependency? Never add a dependency for a few lines.
+  5. Shortest readable working diff.
+- **Engineering Invariants (Never Cut):**
+  - Validation at trust boundaries.
+  - Gas thermodynamic accuracy & ISO 5167 / AGA calculation formulas.
+  - Safety classifications (IECEx / ATEX) and ASME piping stress formulas.
+  - Metrological inspection tolerances and calibration checks.
+- **Shortcuts:** Any deliberate simplification with a known ceiling must include:
+  `# shortcut: <the limit>, <when to upgrade>`
+- **Commands & Skills:**
+  - `/ponytail [lite|full|ultra|off]` — Configure intensity level
+  - `/ponytail-review` — Deep code review of changes (correctness, safety, load, bloat)
+  - `/ponytail-audit` — Full repository quality and architecture audit
+  - `/ponytail-debt` — Collect and track `shortcut:` comments into a ledger
+  - `/ponytail-gain` — View benchmark impact scoreboard
+  - `/ponytail-help` — Quick reference guide
+
