@@ -2,6 +2,27 @@
 
 All notable changes to Metering Station Designer.
 
+## [Unreleased]
+
+### Streamlit performance & reactive caching (commit c63db0d)
+No change to calculation outputs (ISO 5167 / AGA 8 / GERG-2008 / ASME unchanged).
+
+- Removed module-level `st.cache_data.clear()` from `streamlit_app/config.py`
+  (it wiped all caches on every page transition).
+- `functools.lru_cache` on static JSON loaders (`scoring_engine.load_json`,
+  `specs.load_meter_specs`, `wall_thickness.load_stress_data/load_ratings_data`,
+  `inspection.builder._load_json`, `conditioners.scoring.load_conditioner_data`).
+- Memoized `calc_z_factor`, `calc_heating_value`, `calc_gas_properties`
+  (tuple-hashed, rounded keys; defensive copies returned).
+- `app.py` caches page module specs; `radar_chart.py` caches Plotly figures
+  (`max_entries=64`, `ttl=3600`).
+- `tests/test_ui_performance.py` (11 tests).
+
+### Deferred (from /review and /ship, non-blocking)
+- Allowlist keys on project JSON upload (`app.py`, `st.session_state` injection).
+- `load_json` / `_load_json` return shared mutable dicts; wrap in
+  `MappingProxyType` or deepcopy if a caller ever mutates them.
+
 ## [1.3.3] - 2026-08-19
 
 ### Calculation audit + Coriolis zero-stability fix
