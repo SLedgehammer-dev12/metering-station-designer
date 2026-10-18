@@ -154,6 +154,18 @@ with st.sidebar.expander("💾 Kaydet / Yükle"):
 
 st.sidebar.markdown("---")
 
+_PAGE_SPECS = {}
+
+
+def _run_page(page_key: str, file_path: str) -> None:
+    if page_key not in _PAGE_SPECS:
+        _PAGE_SPECS[page_key] = importlib.util.spec_from_file_location(f"page_{page_key}", file_path)
+    spec = _PAGE_SPECS.get(page_key)
+    if spec and spec.loader:
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+
 if st.sidebar.button("🔄 Sıfırla"):
     for k in list(st.session_state.keys()):
         if k in ("project", "process", "requirements", "weights", "results", "selected_meter", "engineering"):
@@ -171,6 +183,5 @@ if st.sidebar.button("🔄 Sıfırla"):
 
 page_file = os.path.join(_PAGE_DIR, PAGE_FILES.get(st.session_state.page, ""))
 if page_file and os.path.exists(page_file):
-    _spec = importlib.util.spec_from_file_location(f"page_{st.session_state.page}", page_file)
-    _mod = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(_mod)
+    _run_page(st.session_state.page, page_file)
+

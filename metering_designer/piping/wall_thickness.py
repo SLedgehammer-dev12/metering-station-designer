@@ -2,6 +2,7 @@
 ASME B31.3/4/8 based pipe wall thickness calculation.
 """
 
+from functools import lru_cache
 import json
 import os
 
@@ -37,8 +38,16 @@ def _b318_temp_derating(temp_C: float) -> float:
     return 0.833
 
 
+@lru_cache(maxsize=1)
 def load_stress_data():
     path = os.path.join(KNOWLEDGE_DIR, "asme_b313_stress.json")
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+@lru_cache(maxsize=1)
+def load_ratings_data():
+    path = os.path.join(KNOWLEDGE_DIR, "asme_b165_ratings.json")
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -150,9 +159,7 @@ def calc_flange_min_class(
     design_t_C: float,
     material_group: str = "carbon_steel",
 ) -> dict:
-    path = os.path.join(KNOWLEDGE_DIR, "asme_b165_ratings.json")
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = load_ratings_data()
 
     groups = data.get("material_groups", {})
     if material_group not in groups:

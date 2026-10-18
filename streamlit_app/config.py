@@ -5,8 +5,6 @@ import sys
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 
-st.cache_data.clear()
-
 NPS_OPTIONS = [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 30, 36, 42, 48]
 FLUID_OPTIONS = ["doğal_gaz", "ham_petrol"]
 FLUID_LABELS = {"doğal_gaz": "Doğal Gaz", "ham_petrol": "Ham Petrol"}

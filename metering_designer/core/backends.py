@@ -8,6 +8,8 @@ Priority:
   Layer 4: Internal DAK/Papay correlation - pure Python, always available
 """
 
+from functools import lru_cache
+
 try:
     import pyaga8
     HAS_PYAGA8 = True
@@ -189,7 +191,7 @@ def calc_speed_of_sound_pyaga8(P_bar: float, T_C: float, composition: dict) -> f
         return None
 
 
-def calc_z_factor(P_bar: float, T_C: float, composition: dict[str, float]) -> dict:
+def _calc_z_factor_impl(P_bar: float, T_C: float, composition: dict[str, float]) -> dict:
     """
     Calculate compressibility factor Z with automatic fallback.
     Returns dict with Z, density (kg/m³), molar mass, backend used.
@@ -289,7 +291,28 @@ def calc_z_factor(P_bar: float, T_C: float, composition: dict[str, float]) -> di
         }
 
 
-def calc_heating_value(composition: dict[str, float]) -> dict:
+@lru_cache(maxsize=512)
+def _calc_z_factor_cached(P_bar: float, T_C: float, comp_tuple: tuple[tuple[str, float], ...]) -> dict:
+    return _calc_z_factor_impl(P_bar, T_C, dict(comp_tuple))
+
+
+def calc_z_factor(P_bar: float, T_C: float, composition: dict[str, float]) -> dict:
+    """
+    Calculate compressibility factor Z with automatic fallback and in-memory caching.
+    Returns dict with Z, density (kg/m³), molar mass, backend used.
+    """
+    if composition:
+        comp_tuple = tuple(sorted((k, round(float(v), 6)) for k, v in composition.items() if v > 0))
+        res = _calc_z_factor_cached(round(float(P_bar), 4), round(float(T_C), 3), comp_tuple)
+        copied = dict(res)
+        for list_key in ("warnings", "errors", "fallback_errors"):
+            if list_key in copied and isinstance(copied[list_key], list):
+                copied[list_key] = list(copied[list_key])
+        return copied
+    return _calc_z_factor_impl(P_bar, T_C, composition)
+
+
+def _calc_heating_value_impl(composition: dict[str, float]) -> dict:
     cv_data = get_cv_data()
     total = sum(v for v in composition.values() if v > 0)
     if total <= 0:
@@ -311,6 +334,18 @@ def calc_heating_value(composition: dict[str, float]) -> dict:
         "net_CV_MJ_m3": round(net, 4),
         "backend": "Internal ISO 6976 data",
     }
+
+
+@lru_cache(maxsize=128)
+def _calc_heating_value_cached(comp_tuple: tuple[tuple[str, float], ...]) -> dict:
+    return _calc_heating_value_impl(dict(comp_tuple))
+
+
+def calc_heating_value(composition: dict[str, float]) -> dict:
+    if composition:
+        comp_tuple = tuple(sorted((k, round(float(v), 6)) for k, v in composition.items() if v > 0))
+        return dict(_calc_heating_value_cached(comp_tuple))
+    return _calc_heating_value_impl(composition)
 
 
 def get_backend_status() -> dict:

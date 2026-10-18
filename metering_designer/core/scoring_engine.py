@@ -1,6 +1,7 @@
 import json
 import os
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Optional
 
 from metering_designer.meters.specs import normalize_fluid_type
@@ -43,6 +44,7 @@ class ScoredMeter:
     details: dict = field(default_factory=dict)
 
 
+@lru_cache(maxsize=32)
 def load_json(filename: str) -> dict:
     path = os.path.join(KNOWLEDGE_DIR, filename)
     with open(path, "r", encoding="utf-8") as f:

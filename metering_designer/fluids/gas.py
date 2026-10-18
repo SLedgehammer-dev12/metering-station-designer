@@ -8,6 +8,7 @@ Alias convention:
 """
 
 import math
+from functools import lru_cache
 from metering_designer.core.backends import calc_z_factor as backend_z_factor
 from metering_designer.core.backends import calc_heating_value as backend_cv
 from metering_designer.fluids.fluid import Fluid
@@ -33,20 +34,18 @@ STANDARD_T_K = 288.15
 STANDARD_P_BAR = 1.01325
 
 
-def calc_gas_properties(
-    composition: dict[str, float],
+@lru_cache(maxsize=256)
+def _calc_gas_properties_cached(
+    comp_tuple: tuple[tuple[str, float], ...],
     P_oper_bar: float,
     T_oper_C: float,
-    P_design_bar: float = None,
-    T_design_C: float = None,
+    P_design_bar: float | None,
+    T_design_C: float | None,
 ) -> dict:
+    comp_normalized = dict(comp_tuple)
     T_oper_K = T_oper_C + 273.15
     T_design_K = (T_design_C + 273.15) if T_design_C is not None else T_oper_K
     P_design = P_design_bar if P_design_bar is not None else P_oper_bar
-
-    comp_normalized = _normalize_comp(composition)
-    if not comp_normalized:
-        return {"error": "Kompozisyon boş veya geçersiz"}
 
     # Density using multi-backend fallback chain
     oper = backend_z_factor(P_oper_bar, T_oper_C, comp_normalized)
@@ -99,6 +98,30 @@ def calc_gas_properties(
         "speed_of_sound_ms": round(sos_val, 4),
         "backend_used": backend_used,
     }
+
+
+def calc_gas_properties(
+    composition: dict[str, float],
+    P_oper_bar: float,
+    T_oper_C: float,
+    P_design_bar: float = None,
+    T_design_C: float = None,
+) -> dict:
+    comp_normalized = _normalize_comp(composition)
+    if not comp_normalized:
+        return {"error": "Kompozisyon boş veya geçersiz"}
+
+    comp_tuple = tuple(sorted((k, round(float(v), 6)) for k, v in comp_normalized.items()))
+    p_oper = round(float(P_oper_bar), 4)
+    t_oper = round(float(T_oper_C), 3)
+    p_des = round(float(P_design_bar), 4) if P_design_bar is not None else None
+    t_des = round(float(T_design_C), 3) if T_design_C is not None else None
+
+    res = _calc_gas_properties_cached(comp_tuple, p_oper, t_oper, p_des, t_des)
+    # Return shallow copy with copied nested composition dict to prevent mutation
+    copied = dict(res)
+    copied["composition"] = dict(res["composition"])
+    return copied
 
 
 def _normalize_comp(comp: dict) -> dict[str, float]:

@@ -1,9 +1,11 @@
+from functools import lru_cache
 import json
 import os
 
 KNOWLEDGE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "knowledge")
 
 
+@lru_cache(maxsize=1)
 def load_meter_specs() -> dict:
     path = os.path.join(KNOWLEDGE_DIR, "meter_specs.json")
     with open(path, "r", encoding="utf-8") as f:

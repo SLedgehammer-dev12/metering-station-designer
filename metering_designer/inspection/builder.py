@@ -3,6 +3,7 @@ Dynamic inspection checklist builder.
 Generates complete measurement forms based on meter type + conditioner selection.
 """
 
+from functools import lru_cache
 import json
 import os
 
@@ -14,6 +15,7 @@ from metering_designer.inspection.tolerance_engine import compute_tolerance
 KNOWLEDGE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "knowledge")
 
 
+@lru_cache(maxsize=32)
 def _load_json(filename: str) -> dict:
     path = os.path.join(KNOWLEDGE_DIR, filename)
     with open(path, "r", encoding="utf-8") as f:
