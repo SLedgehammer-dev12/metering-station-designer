@@ -119,10 +119,20 @@ REPORT_TEMPLATE = """
 
 
 def _safe_url_fetcher(url: str, *args, **kwargs):
-    """Restrict WeasyPrint external fetches to embedded data: URIs (prevents file:// / SSRF)."""
+    """Restrict WeasyPrint <68 external fetches to embedded data: URIs (prevents file:// / SSRF)."""
     if not str(url).startswith("data:"):
         raise ValueError(f"Blocked external resource URL in PDF report: {url!r}")
     return weasyprint.default_url_fetcher(url, *args, **kwargs)
+
+
+def _make_safe_url_fetcher():
+    """Return a URLFetcher restricted to data: URIs (WeasyPrint 68+/69+ or legacy fallback)."""
+    fetcher_cls = getattr(weasyprint, "URLFetcher", None) or getattr(
+        getattr(weasyprint, "urls", None), "URLFetcher", None
+    )
+    if fetcher_cls is not None:
+        return fetcher_cls(allowed_protocols={"data"})
+    return _safe_url_fetcher
 
 
 def _esc(val) -> str:
@@ -282,7 +292,7 @@ def generate_pdf_report(
     html_doc = build_pdf_html(data, lang=lang)
 
     try:
-        doc = weasyprint.HTML(string=html_doc, url_fetcher=_safe_url_fetcher)
+        doc = weasyprint.HTML(string=html_doc, url_fetcher=_make_safe_url_fetcher())
         output_path = Path(output_path).resolve()
         doc.write_pdf(str(output_path))
         return str(output_path)

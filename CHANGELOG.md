@@ -2,6 +2,14 @@
 
 All notable changes to Metering Station Designer.
 
+## [1.4.1] - 2026-12-07
+
+### PDF report WeasyPrint 69 compatibility fix
+- Use `weasyprint.urls.URLFetcher(allowed_protocols={"data"})` via `_make_safe_url_fetcher()`
+  in `metering_designer/report/pdf_report.py` (falling back to `_safe_url_fetcher` on
+  WeasyPrint <68) instead of passing a plain function, fixing `'function' object has no
+  attribute '_fail_on_errors'` on Linux/Ubuntu CI with WeasyPrint 69.
+
 ## [1.4.0] - 2026-12-07
 
 ### Streamlit performance & reactive caching (commit c63db0d)

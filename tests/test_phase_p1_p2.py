@@ -134,7 +134,7 @@ def test_backends_pyaga8_and_coolprop_fixes():
 
 def test_pdf_html_escaping_and_url_fetcher():
     from metering_designer.report.pdf_report import (
-        build_pdf_html, _safe_url_fetcher, HAS_WEASYPRINT,
+        build_pdf_html, _safe_url_fetcher, _make_safe_url_fetcher, HAS_WEASYPRINT,
     )
 
     html = build_pdf_html({
@@ -148,11 +148,18 @@ def test_pdf_html_escaping_and_url_fetcher():
     assert "<img src='file:///etc/passwd'>" not in html
     assert "&lt;img src=&#x27;file:///etc/passwd&#x27;&gt;" in html
 
+    with pytest.raises(ValueError):
+        _safe_url_fetcher("file:///etc/passwd")
+    with pytest.raises(ValueError):
+        _safe_url_fetcher("http://example.com/evil.png")
+
     if HAS_WEASYPRINT:
-        with pytest.raises(ValueError):
-            _safe_url_fetcher("file:///etc/passwd")
-        with pytest.raises(ValueError):
-            _safe_url_fetcher("http://example.com/evil.png")
+        import weasyprint
+        fetcher = _make_safe_url_fetcher()
+        if hasattr(weasyprint, "URLFetcher") or hasattr(getattr(weasyprint, "urls", None), "URLFetcher"):
+            assert fetcher._allowed_protocols == {"data"}
+        else:
+            assert callable(fetcher)
 
 
 def test_excel_standards_and_english_localization():
