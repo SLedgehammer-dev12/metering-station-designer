@@ -6,12 +6,74 @@ on:
   workflow_dispatch:
 
 jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create GitHub Release if missing
+        shell: python
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          import json, os, re, urllib.error, urllib.request
+
+          tag = os.environ["TAG"]
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "metering-station-designer-ci",
+          }
+
+          # Check if release already exists
+          check_url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+          try:
+              urllib.request.urlopen(urllib.request.Request(check_url, headers=headers))
+              print(f"Release {tag} already exists.")
+              raise SystemExit(0)
+          except urllib.error.HTTPError as err:
+              if err.code != 404:
+                  raise
+
+          # Extract release notes for tag version from CHANGELOG.md
+          ver = tag.lstrip("v")
+          body = f"Release {tag}"
+          if os.path.exists("CHANGELOG.md"):
+              text = open("CHANGELOG.md", encoding="utf-8").read()
+              m = re.search(rf"(?ms)^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text)
+              if m and m.group(1).strip():
+                  body = m.group(1).strip()
+
+          payload = json.dumps({
+              "tag_name": tag,
+              "name": tag,
+              "body": body,
+              "draft": False,
+              "prerelease": False,
+          }).encode("utf-8")
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases",
+              data=payload,
+              headers={**headers, "Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req) as resp:
+              print("Created release:", resp.status, tag)
+
   build-windows:
+    needs: create-release
     runs-on: windows-latest
     permissions:
       contents: write
     # v1.2.0 (both) and v1.2.0-win (Windows only) build Windows; -mac skips it.
-    if: ${{ !contains(github.ref, '-mac') }}
+    if: ${{ !contains(github.ref, '-mac') && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -87,11 +149,12 @@ jobs:
           Invoke-RestMethod -Uri $uploadUrl -Method Post -Headers @{Authorization="Bearer ${{ secrets.GITHUB_TOKEN }}"; "Content-Type"="application/zip"} -InFile MeteringStationDesigner_Windows.zip
 
   build-macos:
+    needs: create-release
     runs-on: macos-latest
     permissions:
       contents: write
     # v1.2.0 (both) and v1.2.0-mac (macOS only) build macOS; -win skips it.
-    if: ${{ !contains(github.ref, '-win') }}
+    if: ${{ !contains(github.ref, '-win') && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped') }}
     steps:
       - uses: actions/checkout@v4
 

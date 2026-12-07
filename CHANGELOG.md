@@ -2,7 +2,7 @@
 
 All notable changes to Metering Station Designer.
 
-## [Unreleased]
+## [1.4.0] - 2026-12-07
 
 ### Streamlit performance & reactive caching (commit c63db0d)
 No change to calculation outputs (ISO 5167 / AGA 8 / GERG-2008 / ASME unchanged).
