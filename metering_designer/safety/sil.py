@@ -17,31 +17,43 @@ def assess_sil(
         "demand": {"low": 1, "medium": 2, "high": 3},
     }
 
-    score = (
-        risk_scores["consequence"].get(consequence, 2)
-        * risk_scores["occupancy"].get(occupancy, 1)
-        * risk_scores["avoidance"].get(avoidance, 1)
-        * risk_scores["demand"].get(demand_rate, 1)
-    )
+    for name, value, table in (
+        ("consequence", consequence, risk_scores["consequence"]),
+        ("occupancy", occupancy, risk_scores["occupancy"]),
+        ("avoidance", avoidance, risk_scores["avoidance"]),
+        ("demand_rate", demand_rate, risk_scores["demand"]),
+    ):
+        if value not in table:
+            raise ValueError(f"Unknown {name} '{value}'. Valid: {', '.join(table)}")
 
-    if score <= 4:
+    score = (
+        risk_scores["consequence"][consequence]
+        * risk_scores["occupancy"][occupancy]
+        * risk_scores["avoidance"][avoidance]
+        * risk_scores["demand"][demand_rate]
+    )
+    # A catastrophic consequence must never be rated "no SIL" by a product of
+    # scores that other factors can drive below the threshold.
+    band_score = max(score, 5) if consequence == "catastrophic" else score
+
+    if band_score <= 4:
         sil = "No SIL required (a)"
         pfd = "< 10^-1"
         risk_reduction = "< 10"
-    elif score <= 8:
+    elif band_score <= 8:
         sil = "SIL 1"
         pfd = "10^-2 to 10^-1"
         risk_reduction = "10 to 100"
-    elif score <= 16:
+    elif band_score <= 16:
         sil = "SIL 2"
         pfd = "10^-3 to 10^-2"
         risk_reduction = "100 to 1000"
-    elif score <= 32:
+    elif band_score <= 32:
         sil = "SIL 3"
         pfd = "10^-4 to 10^-3"
         risk_reduction = "1000 to 10000"
     else:
-        sil = "SIL 3 with redundancy"
+        sil = "SIL 3 (IEC 61511 maximum; additional protection layers required)"
         pfd = "< 10^-4"
         risk_reduction = "> 10000"
 

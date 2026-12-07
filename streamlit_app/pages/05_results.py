@@ -25,6 +25,16 @@ if not proc or not proc.get("fluid_type"):
         st.rerun()
     st.stop()
 
+# Invalidate stale results when process/requirements/weights changed since the last evaluation
+import json as _json
+_sig = _json.dumps({"p": proc, "r": req, "w": weights}, sort_keys=True, default=str)
+if st.session_state.get("results_sig") != _sig:
+    if st.session_state.get("results_sig") is not None:
+        st.session_state.results = None
+        st.session_state.selected_meter = None
+        st.session_state.engineering = None
+    st.session_state.results_sig = _sig
+
 if st.session_state.results is None:
     with st.spinner(t("results_loading")):
         inputs = {

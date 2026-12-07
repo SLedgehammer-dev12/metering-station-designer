@@ -38,6 +38,7 @@ CONDITIONER_MAP = {
     "cpa_50e":    ("inspection_conditioners.json", "conditioner_cpa"),
     "tube_bundle_19": ("inspection_conditioners.json", "conditioner_tube_bundle"),
     "perforated":  ("inspection_conditioners.json", "conditioner_perforated"),
+    "perforated_plate": ("inspection_conditioners.json", "conditioner_perforated"),  # meter_specs.json key
     "gallagher":   ("inspection_conditioners.json", "conditioner_gallagher"),
 }
 
@@ -51,6 +52,7 @@ METER_LABELS_TR = {
 CONDITIONER_LABELS_TR = {
     "zanker": "Zanker Plakası", "cpa_50e": "CPA 50E",
     "tube_bundle_19": "19-Tüp Demeti", "perforated": "Perfore Plaka",
+    "perforated_plate": "Perfore Plaka",
     "gallagher": "Gallagher Yarıklı",
 }
 
@@ -63,6 +65,16 @@ def build_inspection_checklist(
     D_mm: float | None = None,
     lang: str = "tr",
 ) -> InspectionReport:
+    if conditioner_type and conditioner_type not in CONDITIONER_MAP:
+        raise ValueError(
+            f"Unknown conditioner_type '{conditioner_type}'. Valid: {', '.join(CONDITIONER_MAP)}"
+        )
+    if beta is not None and not (0.0 < beta < 1.0):
+        raise ValueError(f"beta must be in (0, 1), got {beta}")
+    if D_mm is not None and not D_mm > 0:
+        raise ValueError(f"D_mm must be positive, got {D_mm}")
+    if not nps or nps <= 0:
+        raise ValueError(f"nps must be positive, got {nps}")
     if D_mm is None:
         from metering_designer.piping import pipe_id_mm
         D_mm = pipe_id_mm(nps, schedule="40")

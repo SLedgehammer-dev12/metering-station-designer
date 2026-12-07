@@ -10,6 +10,7 @@ Alias convention:
 import math
 from functools import lru_cache
 from metering_designer.core.backends import calc_z_factor as backend_z_factor
+from metering_designer.core.backends import BackendFailure
 from metering_designer.core.backends import calc_heating_value as backend_cv
 from metering_designer.fluids.fluid import Fluid
 from metering_designer.fluids.data import get_critical_props, get_cv_data
@@ -52,6 +53,10 @@ def _calc_gas_properties_cached(
     design = backend_z_factor(P_design, T_design_C if T_design_C is not None else T_oper_C, comp_normalized)
     standard = backend_z_factor(STANDARD_P_BAR, 15.0, comp_normalized)
 
+    for _r in (oper, design, standard):
+        if _r.get("backend_layer", 0) >= 5:
+            raise BackendFailure(_r)
+
     M_mix = oper.get("M_mix", 20)
     Z_oper = oper.get("Z", 1.0)
     backend_used = oper.get("backend", "unknown")
@@ -73,7 +78,8 @@ def _calc_gas_properties_cached(
     rel_density = rho_std_ideal / 1.225 if rho_std_ideal > 0 else 0.6
     Wobbe = gross_CV / math.sqrt(rel_density) if rel_density > 0 else 0
 
-    rho_std = rho_std_ideal
+    # Real-gas standard density (Z_std ~0.998) so Sm3 -> kg conversions are consistent
+    rho_std = standard.get("density_kg_m3") or rho_std_ideal
 
     # Isentropic exponent (kappa = Cp/Cv) and speed of sound
     kappa_val = compute_isentropic_kappa(comp_normalized, T_oper_C)
@@ -117,7 +123,10 @@ def calc_gas_properties(
     p_des = round(float(P_design_bar), 4) if P_design_bar is not None else None
     t_des = round(float(T_design_C), 3) if T_design_C is not None else None
 
-    res = _calc_gas_properties_cached(comp_tuple, p_oper, t_oper, p_des, t_des)
+    try:
+        res = _calc_gas_properties_cached(comp_tuple, p_oper, t_oper, p_des, t_des)
+    except BackendFailure as exc:
+        return {"error": f"Gaz özellikleri hesaplanamadı (tüm backend'ler başarısız): {exc}"}
     # Return shallow copy with copied nested composition dict to prevent mutation
     copied = dict(res)
     copied["composition"] = dict(res["composition"])
@@ -206,33 +215,35 @@ def estimate_reynolds(rho_kg_m3: float, velocity_m_s: float, mu_Pa_s: float, pip
 
 # ── Isentropic exponent (kappa = Cp/Cv) and speed of sound ─────────
 
-def calc_ideal_cp(composition: dict[str, float], T_K: float) -> float:
-    """Ideal gas specific heat at constant pressure, J/(mol·K).
+# Ideal-gas Cp0(T) = a + b*T + c*T^2, J/(mol*K), T in K. Quadratic fits to
+# CoolProp ideal-gas Cp (230-450 K; C6/C6plus 300-450 K), max fit error <0.6 %.
+_CP0_POLY = {
+    "C1": (33.86567, -0.023417, 1.0017e-04),
+    "C2": (22.51263, 0.083379, 5.8988e-05),
+    "C3": (18.78861, 0.174912, 2.9255e-05),
+    "iC4": (17.14668, 0.267112, 1.3438e-06),
+    "nC4": (28.65596, 0.222323, 4.3282e-05),
+    "iC5": (9.13140, 0.396218, -9.2665e-05),
+    "nC5": (35.56111, 0.264817, 6.6947e-05),
+    "C6": (7.56948, 0.494429, -1.3977e-04),
+    "C6plus": (21.51029, 0.506277, -8.4299e-05),
+    "N2": (29.64008, -0.004034, 7.6812e-06),
+    "CO2": (19.74074, 0.071202, -4.3025e-05),
+    "H2S": (33.04933, -0.003771, 2.4850e-05),
+}
 
-    Uses Shomate equation coefficients from NIST Chemistry WebBook (298–1500 K).
-    """
-    # Shomate coefficients: A, B, C, D, E  (kJ/mol·K basis → multiplied by 1000)
-    CP_SHOMATE = {
-        "C1":  [0.04088, 0.06635, -1.247e-5, -2.663e-8, 1.303e-4],
-        "N2":  [0.03052, 0.03179, -1.135e-5, 2.420e-9, -5.548e-5],
-        "CO2": [0.02480, 0.07370, -5.488e-5, 1.703e-8, -2.053e-5],
-        "C2":  [0.05327, 0.14729, -5.072e-5, 7.628e-9, 1.382e-4],
-        "C3":  [0.02430, 0.19988, -8.513e-5, 1.448e-8, -1.127e-4],
-        "H2S": [0.03366, 0.02774, -4.086e-6, -3.863e-9, 4.535e-5],
-    }
-    t = T_K / 1000
+
+def calc_ideal_cp(composition: dict[str, float], T_K: float) -> float:
+    """Ideal gas specific heat at constant pressure, J/(mol·K)."""
     cp_mix = 0.0
+    total = 0.0
     for c, x in composition.items():
         if x <= 0:
             continue
-        shom = CP_SHOMATE.get(c)
-        if shom is None:
-            # Default Cp ~28 J/(mol·K) for heavy hydrocarbons
-            cp_mix += x * 28.0
-            continue
-        cp = shom[0] + shom[1] * t + shom[2] * t**2 + shom[3] * t**3 + shom[4] / t**2
-        cp_mix += x * cp * 1000  # kJ/(mol·K) → J/(mol·K)
-    return cp_mix
+        a, b, cc = _CP0_POLY.get(c, _CP0_POLY["C6"])  # unknown heavy -> hexane
+        cp_mix += x * (a + b * T_K + cc * T_K ** 2)
+        total += x
+    return cp_mix / total if total > 0 else 0.0
 
 
 def calc_ideal_cv(cp: float) -> float:

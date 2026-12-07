@@ -291,9 +291,21 @@ def _calc_z_factor_impl(P_bar: float, T_C: float, composition: dict[str, float])
         }
 
 
+class BackendFailure(Exception):
+    """All Z-factor backends failed. Raised inside cached functions so the
+    failure is never memoized (lru_cache does not store exceptions)."""
+
+    def __init__(self, result: dict):
+        super().__init__("; ".join(result.get("errors", [])) or "all backends failed")
+        self.result = result
+
+
 @lru_cache(maxsize=512)
 def _calc_z_factor_cached(P_bar: float, T_C: float, comp_tuple: tuple[tuple[str, float], ...]) -> dict:
-    return _calc_z_factor_impl(P_bar, T_C, dict(comp_tuple))
+    res = _calc_z_factor_impl(P_bar, T_C, dict(comp_tuple))
+    if res.get("backend_layer", 0) >= 5:
+        raise BackendFailure(res)
+    return res
 
 
 def calc_z_factor(P_bar: float, T_C: float, composition: dict[str, float]) -> dict:
@@ -303,7 +315,10 @@ def calc_z_factor(P_bar: float, T_C: float, composition: dict[str, float]) -> di
     """
     if composition:
         comp_tuple = tuple(sorted((k, round(float(v), 6)) for k, v in composition.items() if v > 0))
-        res = _calc_z_factor_cached(round(float(P_bar), 4), round(float(T_C), 3), comp_tuple)
+        try:
+            res = _calc_z_factor_cached(round(float(P_bar), 4), round(float(T_C), 3), comp_tuple)
+        except BackendFailure as exc:
+            return dict(exc.result)
         copied = dict(res)
         for list_key in ("warnings", "errors", "fallback_errors"):
             if list_key in copied and isinstance(copied[list_key], list):

@@ -82,7 +82,7 @@ def test_sil_no_sil():
 def test_sil_catastrophic():
     """
     Catastrophic + continuous + impossible + high → highest SIL.
-    4 * 3 * 3 * 3 = 108 → "SIL 3 with redundancy"
+    4 * 3 * 3 * 3 = 108 → "SIL 3 (IEC 61511 maximum; additional protection layers required)"
     """
     result = assess_sil(
         consequence="catastrophic",
@@ -90,7 +90,7 @@ def test_sil_catastrophic():
         avoidance="impossible",
         demand_rate="high",
     )
-    assert "SIL 3 with redundancy" in result["sil_rating"]
+    assert "SIL 3 (IEC 61511 maximum; additional protection layers required)" in result["sil_rating"]
     assert result["raw_score"] == 108
     assert result["pfd_range"] == "< 10^-4"
     assert result["risk_reduction_factor"] == "> 10000"
@@ -115,7 +115,7 @@ def test_sil_catastrophic():
         # No SIL: < 10^-1  (score ≤ 4)
         ("minor", "rare", "possible", "low", "No SIL required (a)", "< 10^-1"),          # 1*1*1*1=1 → No SIL
         # SIL 3 with redundancy: < 10^-4  (score > 32)
-        ("catastrophic", "continuous", "impossible", "high", "SIL 3 with redundancy", "< 10^-4"),  # 4*3*3*3=108
+        ("catastrophic", "continuous", "impossible", "high", "SIL 3 (IEC 61511 maximum; additional protection layers required)", "< 10^-4"),  # 4*3*3*3=108
     ],
 )
 def test_sil_pfd_range(consequence, occupancy, avoidance, demand, expected_sil, expected_pfd):
@@ -150,7 +150,7 @@ def test_sil_pfd_range(consequence, occupancy, avoidance, demand, expected_sil, 
         # No SIL: RRF < 10
         ("minor", "rare", "possible", "low", "No SIL required (a)", "< 10"),       # 1*1*1*1=1 ✓
         # SIL 3+ redundancy: RRF > 10000
-        ("catastrophic", "continuous", "impossible", "high", "SIL 3 with redundancy", "> 10000"),  # 108 ✓
+        ("catastrophic", "continuous", "impossible", "high", "SIL 3 (IEC 61511 maximum; additional protection layers required)", "> 10000"),  # 108 ✓
     ],
 )
 def test_sil_rrf_range(consequence, occupancy, avoidance, demand, expected_sil, expected_rrf):
@@ -270,34 +270,34 @@ def test_sil_boundary_score_32_sil3():
 
 def test_sil_boundary_score_33_redundancy():
     """
-    Score = 33 → >32 → "SIL 3 with redundancy"
+    Score = 33 → >32 → "SIL 3 (IEC 61511 maximum; additional protection layers required)"
     But 33 isn't achievable as product. 36 is: catastrophic(4)*continuous(3)*impossible(3)*low(1)=36
     """
     result = assess_sil("catastrophic", "continuous", "impossible", "low")
     assert result["raw_score"] == 36
-    assert result["sil_rating"] == "SIL 3 with redundancy"
+    assert result["sil_rating"] == "SIL 3 (IEC 61511 maximum; additional protection layers required)"
 
 
 # ---------------------------------------------------------------------------
 # 6. Invalid / unrecognised parameter values (graceful fallback)
 # ---------------------------------------------------------------------------
 
-def test_unrecognized_parameters_use_defaults():
-    """
-    Unrecognized string values should fall back to the default score mapping
-    (uses .get(key, default) pattern: default=2 for consequence, 1 for others).
-    """
-    result = assess_sil(
-        consequence="nonexistent",
-        occupancy="bogus",
-        avoidance="nonsense",
-        demand_rate="garbage",
-    )
-    # consequence default=2 (serious), occupancy default=1 (rare), 
-    # avoidance default=1 (possible), demand default=1 (low)
-    # Score = 2*1*1*1 = 2 → No SIL
-    assert result["raw_score"] == 2
-    assert "No SIL" in result["sil_rating"]
+def test_unrecognized_parameters_raise():
+    """Unknown risk-graph inputs must be rejected, not silently defaulted."""
+    with pytest.raises(ValueError):
+        assess_sil(consequence="nonexistent")
+    with pytest.raises(ValueError):
+        assess_sil(occupancy="bogus")
+    with pytest.raises(ValueError):
+        assess_sil(avoidance="nonsense")
+    with pytest.raises(ValueError):
+        assess_sil(demand_rate="garbage")
+
+
+def test_catastrophic_never_no_sil():
+    """Catastrophic consequence is floored at SIL 1 even for the lowest scores."""
+    result = assess_sil("catastrophic", "rare", "possible", "low")
+    assert "No SIL" not in result["sil_rating"]
 
 
 def test_all_possible_avoidance_values():
@@ -356,10 +356,10 @@ def test_consequence_level_major():
 
 
 def test_consequence_level_catastrophic():
-    """catastrophic=4, defaults → score=4 → No SIL (barely)"""
+    """catastrophic, lowest other factors: raw score 4 but rating floored to SIL 1."""
     result = assess_sil("catastrophic", "rare", "possible", "low")
     assert result["raw_score"] == 4
-    assert "No SIL" in result["sil_rating"]
+    assert result["sil_rating"] == "SIL 1"
 
 
 # ---------------------------------------------------------------------------

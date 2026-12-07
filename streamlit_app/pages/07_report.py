@@ -201,6 +201,7 @@ if HAS_WEASYPRINT:
                     "side": t(inst["side"]) if inst["side"] in ("upstream", "downstream") else inst["side"],
                     "standard": inst["standard"],
                 })
+        _gas = eng.get("gas") or {}
         pdf_path = generate_pdf_report({
             "meter_type": selected.name_tr if lang != "en" else selected.name_en,
             "standard_ref": "ISO 5167 / AGA / ASME / IEC",
@@ -208,17 +209,17 @@ if HAS_WEASYPRINT:
             "temperature": proc.get("oper_t_c", 0),
             "flow_max": proc.get("qmax", 0),
             "flow_min": proc.get("qmin", 0),
-            "density_op": pipe.get("rho_kg_m3", 0) if not isinstance(pipe, dict) else pipe.get("rho_kg_m3", 0),
-            "viscosity": pipe.get("mu_Pa_s", 1.2e-5) if not isinstance(pipe, dict) else pipe.get("mu_Pa_s", 1.2e-5),
-            "z_factor": pipe.get("Z", 1) if not isinstance(pipe, dict) else pipe.get("Z", 1),
-            "sizing_results": pipe if isinstance(pipe, dict) else {},
+            "density_op": _gas.get("rho_oper_kg_m3", 0),
+            "viscosity": _gas.get("mu_dynamic_Pa_s", 0),
+            "z_factor": _gas.get("Z_oper", 0),
+            "sizing_results": eng.get("meter_details") or {},
             "uncertainty_components": uncertainty.get("components", []),
             "combined_uncertainty": uncertainty.get("combined_standard_uncertainty_pct", 0),
             "expanded_k2": uncertainty.get("expanded_uncertainty_k2_95pct", 0),
             "gas_properties": {
-                "M_mix": pipe.get("M_mix", 0),
-                "rho_std_kg_m3": pipe.get("rho_std_kg_m3", 0),
-                "kappa": pipe.get("kappa", 1.3),
+                "M_mix": _gas.get("M_mix", 0),
+                "rho_std_kg_m3": _gas.get("rho_std_kg_m3", 0),
+                "kappa": _gas.get("kappa", 0),
             },
             "notes": [selected.notes] if hasattr(selected, "notes") and selected.notes else [],
             "schematic_png_b64": _schematic_b64_for_pdf,

@@ -218,7 +218,7 @@ st.divider()
 errors = validate_process_inputs(proc)
 warnings = []
 if proc.get("fluid_type") in ("doğal_gaz", "gas") and proc.get("composition"):
-    warnings = check_composition_sanity({k: v / 100 if v > 1 else v for k, v in proc.get("composition", {}).items()})
+    warnings = check_composition_sanity({k: v / 100 for k, v in proc.get("composition", {}).items()})
 
 if errors:
     for e in errors:

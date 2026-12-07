@@ -16,7 +16,7 @@ GAS_GROUPS = {
     "pentane": {"group": "IIA", "temperature_class": "T3", "auto_ignition_C": 260},
     "hexane": {"group": "IIA", "temperature_class": "T3", "auto_ignition_C": 225},
     "hydrogen": {"group": "IIC", "temperature_class": "T1", "auto_ignition_C": 560},
-    "h2s": {"group": "IIB", "temperature_class": "T2", "auto_ignition_C": 260},
+    "h2s": {"group": "IIB", "temperature_class": "T3", "auto_ignition_C": 260},
     "ethylene": {"group": "IIB", "temperature_class": "T2", "auto_ignition_C": 425},
     "acetylene": {"group": "IIC", "temperature_class": "T2", "auto_ignition_C": 305},
     "crude_oil": {"group": "IIA", "temperature_class": "T3", "auto_ignition_C": 260},
@@ -95,18 +95,23 @@ def classify_ex(
     # Auto-detect T-class from gas composition
     if composition:
         comp_t_class = _detect_t_class_from_composition(composition)
-        if comp_t_class:
+        # keep the more severe (higher-numbered) class of fluid-level and composition-level
+        if comp_t_class and comp_t_class > temp_class:
             temp_class = comp_t_class
             max_surface = TEMPERATURE_CLASS_LIMITS.get(temp_class, {}).get("max_surface_C", 450)
 
+    gas_group = gas["group"]
+    if composition:
+        gas_group = _detect_gas_group_from_composition(composition, gas_group)
+
     return {
-        "gas_group": gas["group"],
+        "gas_group": gas_group,
         "temperature_class": temp_class,
         "auto_ignition_C": gas["auto_ignition_C"],
         "zone": zone,
         "zone_description": zone_description,
         "max_surface_temperature_C": max_surface,
-        "recommended_protection": _recommend_protection(zone, gas["group"]),
+        "recommended_protection": _recommend_protection(zone, gas_group),
         "recommended_ip": "IP66" if is_enclosed or normalize_fluid_type(fluid_type) == "gas" else "IP65",
     }
 
@@ -182,28 +187,53 @@ def classify_zone_detailed(
     return base
 
 
-def _detect_t_class_from_composition(composition: dict) -> str:
-    """Determine temperature class from gas composition by finding the component with lowest AIT."""
-    COMPONENT_AIT = {
-        "C1": 595, "C2": 472, "C3": 470, "iC4": 460, "nC4": 405,
-        "iC5": 420, "nC5": 260, "C6": 225, "C6plus": 220,
-        "N2": 9999, "CO2": 9999, "H2S": 260, "H2": 560, "CO": 609,
-        "C2H2": 305,
-    }
-    lowest_ait = 9999
-    lowest_comp = None
-    for comp, mol in composition.items():
-        ait = COMPONENT_AIT.get(comp, 9999)
-        if mol > 0.005 and ait < lowest_ait:
-            lowest_ait = ait
-            lowest_comp = comp
+# Components below this mole fraction (0.1 mol%) are ignored when classifying a mixture.
+# shortcut: trace-level threshold, revisit if sub-0.1% H2/H2S/C6+ must drive the class.
+_TRACE_MOLE_FRACTION = 1e-3
 
-    # Apply safety factor per IEC 60079-10-1
-    max_surface_temp = lowest_ait * SAFETY_FACTOR
+COMPONENT_AIT = {
+    "C1": 595, "C2": 472, "C3": 470, "iC4": 460, "nC4": 405,
+    "iC5": 420, "nC5": 260, "C6": 225, "C6plus": 220,
+    "N2": 9999, "CO2": 9999, "H2S": 260, "H2": 560, "CO": 609,
+    "C2H2": 305, "C2H4": 425,
+}
+COMPONENT_GROUP = {"H2": "IIC", "C2H2": "IIC", "H2S": "IIB", "C2H4": "IIB"}
+_GROUP_RANK = {"IIA": 0, "IIB": 1, "IIC": 2}
 
-    if max_surface_temp >= 450: return "T1"
-    if max_surface_temp >= 300: return "T2"
-    if max_surface_temp >= 200: return "T3"
-    if max_surface_temp >= 135: return "T4"
-    if max_surface_temp >= 100: return "T5"
+
+def _fractions(composition: dict) -> dict:
+    """Normalise to mole fractions (accepts fractions or percent)."""
+    vals = {k: float(v) for k, v in composition.items() if v and float(v) > 0}
+    total = sum(vals.values())
+    return {k: v / total for k, v in vals.items()} if total > 0 else {}
+
+
+def t_class_from_ait(ait_C: float) -> str:
+    """Gas temperature class from auto-ignition temperature (IEC 60079-20-1)."""
+    if ait_C > 450: return "T1"
+    if ait_C > 300: return "T2"
+    if ait_C > 200: return "T3"
+    if ait_C > 135: return "T4"
+    if ait_C > 100: return "T5"
     return "T6"
+
+
+def _detect_gas_group_from_composition(composition: dict, base_group: str) -> str:
+    """Most severe gas group among the components present (IIA < IIB < IIC)."""
+    group = base_group
+    for comp, frac in _fractions(composition).items():
+        g = COMPONENT_GROUP.get(comp)
+        if g and frac >= _TRACE_MOLE_FRACTION and _GROUP_RANK[g] > _GROUP_RANK[group]:
+            group = g
+    return group
+
+
+def _detect_t_class_from_composition(composition: dict) -> str:
+    """Temperature class from the component with the lowest AIT (no safety factor:
+    the 0.8 margin applies to equipment surface temperature, not gas classification)."""
+    lowest_ait = 9999
+    for comp, frac in _fractions(composition).items():
+        ait = COMPONENT_AIT.get(comp, 9999)
+        if frac >= _TRACE_MOLE_FRACTION and ait < lowest_ait:
+            lowest_ait = ait
+    return t_class_from_ait(lowest_ait)

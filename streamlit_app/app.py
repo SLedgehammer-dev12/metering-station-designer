@@ -126,31 +126,55 @@ st.sidebar.markdown("---")
 st.sidebar.markdown("---")
 
 # Save/Load Project
+_PROJECT_KEYS = ("project", "process", "requirements", "weights", "lang")
+_WIDGET_PREFIXES = ("proj_", "proc_", "req_", "w_")
+
+
+def _clear_widget_state() -> None:
+    """Drop widget keys so freshly loaded/reset data is not overwritten by stale widget values."""
+    for _k in list(st.session_state.keys()):
+        if isinstance(_k, str) and _k.startswith(_WIDGET_PREFIXES):
+            del st.session_state[_k]
+
+
 with st.sidebar.expander("💾 Kaydet / Yükle"):
     import json as _json
-    if st.button("📥 Projeyi İndir (JSON)", use_container_width=True, key="save_btn"):
-        state_data = {}
-        for k in ["project","process","requirements","weights","lang"]:
-            if k in st.session_state:
-                v = st.session_state[k]
-                state_data[k] = {str(kk): str(vv) for kk, vv in v.items()} if isinstance(v, dict) else v
-        st.download_button("⬇ İndir", _json.dumps(state_data, indent=2, ensure_ascii=False, default=str),
-                          file_name=f"{st.session_state.get('project',{}).get('name','proje')}.json",
-                          use_container_width=True)
+    _state_data = {k: st.session_state[k] for k in _PROJECT_KEYS if k in st.session_state}
+    st.download_button("📥 Projeyi İndir (JSON)",
+                       _json.dumps(_state_data, indent=2, ensure_ascii=False, default=str),
+                       file_name=f"{''.join(c for c in str((st.session_state.get('project') or {}).get('name', 'proje')) if c.isalnum() or c in '-_ ') or 'proje'}.json",
+                       mime="application/json", use_container_width=True, key="save_btn")
     uploaded = st.file_uploader("JSON yükle", type=["json"], label_visibility="collapsed")
     if uploaded:
-        try:
-            data = _json.loads(uploaded.read())
-            for k, v in data.items():
-                st.session_state[k] = v
-            st.session_state.page = "project"
-            st.session_state.results = None
-            st.session_state.selected_meter = None
-            st.session_state.engineering = None
-            st.success("✅ Proje yüklendi!")
-            st.rerun()
-        except Exception as e:
-            st.error(f"Yükleme hatası: {e}")
+        _sig = f"{uploaded.name}:{uploaded.size}"
+        if st.session_state.get("_loaded_project_sig") != _sig:
+            try:
+                data = _json.loads(uploaded.read())
+                if not isinstance(data, dict):
+                    raise ValueError("JSON bir nesne olmalı")
+                for k in _PROJECT_KEYS:
+                    if k not in data:
+                        continue
+                    v = data[k]
+                    if k == "lang":
+                        if v in ("tr", "en"):
+                            st.session_state[k] = v
+                    elif k == "weights":
+                        if v is None or isinstance(v, dict):
+                            st.session_state[k] = v
+                    elif isinstance(v, dict):
+                        st.session_state[k] = v
+                _clear_widget_state()
+                st.session_state.page = "project"
+                st.session_state.results = None
+                st.session_state.selected_meter = None
+                st.session_state.engineering = None
+                st.session_state["_loaded_project_sig"] = _sig
+                st.success("✅ Proje yüklendi!")
+                st.rerun()
+            except Exception as e:
+                st.session_state["_loaded_project_sig"] = _sig
+                st.error(f"Yükleme hatası: {e}")
 
 st.sidebar.markdown("---")
 
@@ -167,6 +191,7 @@ def _run_page(page_key: str, file_path: str) -> None:
 
 
 if st.sidebar.button("🔄 Sıfırla"):
+    _clear_widget_state()
     for k in list(st.session_state.keys()):
         if k in ("project", "process", "requirements", "weights", "results", "selected_meter", "engineering"):
             if k == "weights":

@@ -18,8 +18,27 @@ No change to calculation outputs (ISO 5167 / AGA 8 / GERG-2008 / ASME unchanged)
   (`max_entries=64`, `ttl=3600`).
 - `tests/test_ui_performance.py` (11 tests).
 
+### Audit fixes (calc engines, safety, inspection, UI)
+- **Orifice Cd (ISO 5167-2 RHG):** `A=(19000β/Re)^0.8` used a fixed Re=1e6 and the
+  downstream-tap term omitted `M2'=2L2'/(1-β)`. Now matches the reference
+  implementation to <0.05% across β/Re/tap types (`tests/test_audit_fixes.py`).
+- **Isentropic exponent:** Shomate Cp set gave CH4 κ=1.16; replaced by fitted ideal-gas
+  Cp polynomials (κ≈1.31). `rho_std` is now the real-gas standard density.
+- **Silent failures removed:** orifice sizing rejects non-positive/NaN inputs; failed
+  Z-factor backends are never cached and surface as an error instead of Z=1/rho=0;
+  page 06 stops (or warns for non-gas fluids) instead of using hard-coded gas properties.
+- **Ex classification:** T-class from AIT bands (H2S T3, propane T1, hexane T3, acetylene T2);
+  the 0.8 factor no longer distorts classification; gas group follows composition (H2 → IIC).
+- **SIL:** unknown risk-graph inputs raise; catastrophic consequence floored at SIL 1;
+  score >32 relabelled "SIL 3 (IEC 61511 maximum…)". The scoring model itself is still a
+  preliminary product-of-scores, not a calibrated risk graph (expert review needed).
+- **Inspection:** `perforated_plate` conditioner no longer dropped; builder validates inputs.
+- **UI:** results invalidate when inputs change; project save keeps native types and a
+  single download button; upload is allow-listed and applied once; reset/upload clear widget
+  state; score table and justification card follow language switches; PDF now uses real gas
+  properties and meter sizing; composition sanity no longer misreads 1.0 % as 100 %.
+
 ### Deferred (from /review and /ship, non-blocking)
-- Allowlist keys on project JSON upload (`app.py`, `st.session_state` injection).
 - `load_json` / `_load_json` return shared mutable dicts; wrap in
   `MappingProxyType` or deepcopy if a caller ever mutates them.
 

@@ -54,13 +54,21 @@ qnorm = proc.get("qnormal", 10000)
 material = proc.get("material", "A106_GrB")
 od_mm = proc.get("od_mm", 219.1)
 
-# Compute gas properties
-gas = {"rho_oper_kg_m3": 40, "rho_std_kg_m3": 0.75, "mu_dynamic_Pa_s": 1.5e-6, "Z_oper": 0.9}
+# Compute gas properties (never fall back silently: wrong rho/Z/mu corrupts all sizing)
+_GAS_DEFAULTS = {"rho_oper_kg_m3": 40, "rho_std_kg_m3": 0.75, "mu_dynamic_Pa_s": 1.5e-6, "Z_oper": 0.9}
+gas = dict(_GAS_DEFAULTS)
 if proc.get("composition") and proc.get("fluid_type") == "doğal_gaz":
     try:
-        gas = calc_gas_properties(proc["composition"], oper_p_abs, oper_t, design_p, design_t)
-    except Exception:
-        pass
+        gas = calc_gas_properties(proc["composition"], oper_p_abs, oper_t,
+                                  gauge_to_absolute(design_p), design_t)
+    except Exception as _e:
+        gas = {"error": str(_e)}
+    if gas.get("error"):
+        st.error(f"Gaz özellikleri hesaplanamadı, boyutlandırma durduruldu: {gas['error']}")
+        st.stop()
+else:
+    st.warning("Akışkan özellikleri kompozisyondan hesaplanamıyor; yaklaşık varsayılan değerler "
+               "(ρ=40 kg/m³, Z=0.9, μ=1.5e-6 Pa·s) kullanılıyor. Sonuçlar yalnızca ön tasarım içindir.")
 
 rho_oper = gas.get("rho_oper_kg_m3", 40)
 rho_std = gas.get("rho_std_kg_m3", 0.75)
@@ -106,9 +114,13 @@ if "orifice" in meter_key:
                                 key="dp_design_mbar_input")
     proc["dp_design_mbar"] = int(dp_design)
     from metering_designer.piping import pipe_id_mm
-    meter_details = size_orifice_for_flow(qmax, qmin, pipe_id_mm(nps), oper_p_abs, oper_t, rho_oper, mu, Z_oper, rho_std,
-                                          tap_type=None, standard=_std_choice if _std_options else None,
-                                          dp_design_mbar=int(dp_design))
+    try:
+        meter_details = size_orifice_for_flow(qmax, qmin, pipe_id_mm(nps), oper_p_abs, oper_t, rho_oper, mu, Z_oper, rho_std,
+                                              tap_type=None, standard=_std_choice if _std_options else None,
+                                              dp_design_mbar=int(dp_design))
+    except ValueError as _e:
+        st.error(f"Orifis boyutlandırma girdileri geçersiz: {_e}")
+        st.stop()
     col_a, col_b, col_c = st.columns(3)
     with col_a:
         st.metric(t("metric_beta_ratio"), f"{meter_details.get('beta', 0):.4f}")

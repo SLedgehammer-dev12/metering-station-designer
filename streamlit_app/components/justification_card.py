@@ -2,11 +2,11 @@ import streamlit as st
 from metering_designer.core.weights import CATEGORY_LABELS_TR
 from metering_designer.core.i18n import get_text
 
-lang = st.session_state.lang
-t = lambda k: get_text(k, lang)
-
 
 def render_justification_card(meter):
+    lang = st.session_state.get("lang", "tr")
+    t = lambda k: get_text(k, lang)
+
     if not meter:
         return
 

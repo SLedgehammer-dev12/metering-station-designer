@@ -90,6 +90,10 @@ def calc_beta_ratio(
         raise ValueError(
             f"Unknown tap_type '{tap_type}'. Available options: {', '.join(TAP_TYPES.keys())}"
         )
+    for _name, _val in (("qm_kg_s", qm_kg_s), ("D_mm", D_mm), ("rho_kg_m3", rho_kg_m3),
+                        ("mu_Pa_s", mu_Pa_s), ("p1_Pa", p1_Pa), ("dp_target_Pa", dp_target_Pa)):
+        if not (isinstance(_val, (int, float)) and math.isfinite(_val) and _val > 0):
+            raise ValueError(f"{_name} must be a positive finite number, got {_val!r}")
     std = _standard_profile(tap_type, standard)
     tap_type = std["tap_type"]
     beta_limit_lo, beta_limit_hi = std["beta_limits"]
@@ -267,9 +271,11 @@ def _discharge_coefficient_rhg(beta: float, Re: float, D_mm: float, tap_type: st
 
     term1 = 0.5961 + 0.0261 * beta ** 2 - 0.216 * beta ** 8
     term2 = 0.000521 * (1e6 * beta / Re) ** 0.7
-    term3 = (0.0188 + 0.0063 * _A(beta)) * beta ** 3.5 * (1e6 / Re) ** 0.3
-    term4 = (0.043 + 0.080 * math.exp(-10 * L1) - 0.123 * math.exp(-7 * L1)) * (1 - 0.11 * _A(beta)) * (beta ** 4 / (1 - beta ** 4))
-    term5 = -0.031 * (L2 - 0.8 * L2 ** 1.1) * beta ** 1.3
+    A = _A(beta, Re)
+    term3 = (0.0188 + 0.0063 * A) * beta ** 3.5 * (1e6 / Re) ** 0.3
+    term4 = (0.043 + 0.080 * math.exp(-10 * L1) - 0.123 * math.exp(-7 * L1)) * (1 - 0.11 * A) * (beta ** 4 / (1 - beta ** 4))
+    M2 = 2 * L2 / (1 - beta)  # ISO 5167-2 M2' = 2L2'/(1-beta)
+    term5 = -0.031 * (M2 - 0.8 * M2 ** 1.1) * beta ** 1.3
 
     if D_m < 0.07112:
         term6 = 0.011 * (0.75 - beta) * (2.8 - D_m / 0.0254)
@@ -279,8 +285,8 @@ def _discharge_coefficient_rhg(beta: float, Re: float, D_mm: float, tap_type: st
     return term1 + term2 + term3 + term4 + term5 + term6
 
 
-def _A(beta: float) -> float:
-    return (19000 * beta / 1e6) ** 0.8
+def _A(beta: float, Re: float) -> float:
+    return (19000 * beta / Re) ** 0.8
 
 
 def _expansibility_factor(beta: float, dp_Pa: float, p1_Pa: float) -> float:

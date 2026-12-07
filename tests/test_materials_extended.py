@@ -73,8 +73,8 @@ def test_schedule_nps10():
 def test_ex_t_class_auto():
     comp = {"C1": 0.85, "nC5": 0.05, "C6": 0.03, "N2": 0.04, "CO2": 0.03}
     t_class = _detect_t_class_from_composition(comp)
-    # Lowest AIT = C6 (225°C). With SF 0.8: 225*0.8=180 → T4
-    assert t_class == "T4"
+    # Lowest AIT = C6 (225°C) → T3 (200 < AIT <= 300), IEC 60079-20-1 (hexane is T3)
+    assert t_class == "T3"
 
 
 def test_ex_methane_only():
@@ -84,7 +84,7 @@ def test_ex_methane_only():
 
 def test_ex_with_h2s():
     t_class = _detect_t_class_from_composition({"C1": 0.90, "H2S": 0.05, "N2": 0.05})
-    assert t_class in ("T2", "T3")
+    assert t_class == "T3"
 
 
 def test_classify_ex_zone_enclosed():
@@ -177,20 +177,27 @@ def test_select_material_sweet_gas():
 # Phase E2: ATEX classification with safety factor and ventilation detail
 # ---------------------------------------------------------------------------
 
-def test_ex_t_class_safety_factor():
-    """Safety factor 0.8 is applied to AIT for T-class determination.
-    Acetylene AIT=305°C → max_surface_temp=305*0.8=244°C → T3 (200 ≤ 244 < 300).
-    Without safety factor, 305 ≥ 300 would give T2.
+def test_ex_t_class_from_ait_bands():
+    """Gas T-class follows AIT bands directly (IEC 60079-20-1); the 0.8 factor
+    applies to equipment surface temperature, not to gas classification.
+    Acetylene AIT=305 °C → T2 (300 < AIT <= 450).
     """
-    # Acetylene composition — lowest AIT = 305°C (C2H2)
-    comp = {"C2H2": 1.0}
-    t_class = _detect_t_class_from_composition(comp)
-    # With SF=0.8: 305*0.8 = 244 → T3 (200..300)
-    assert t_class == "T3", f"Expected T3 with safety factor, got {t_class}"
-
-    # Verify the safety factor constant exists and is in range
-    assert SAFETY_FACTOR == 0.8
+    assert _detect_t_class_from_composition({"C2H2": 1.0}) == "T2"
+    # Propane (AIT 470) is T1, hexane (225) is T3, H2S (260) is T3
+    assert _detect_t_class_from_composition({"C1": 0.9, "C3": 0.05}) == "T1"
+    assert _detect_t_class_from_composition({"C1": 0.97, "C6": 0.02}) == "T3"
+    assert _detect_t_class_from_composition({"C1": 0.9, "H2S": 0.05}) == "T3"
+    # Percent input is normalised, not misread
+    assert _detect_t_class_from_composition({"C1": 90, "C3": 5}) == "T1"
+    # Constant kept for equipment surface-temperature margin
     assert 0 < SAFETY_FACTOR < 1.0
+
+
+def test_ex_gas_group_follows_composition():
+    assert classify_ex("gas", composition={"C1": 0.9, "H2": 0.1})["gas_group"] == "IIC"
+    assert classify_ex("gas", composition={"C1": 0.99, "C2H4": 0.01})["gas_group"] == "IIB"
+    assert classify_ex("gas", composition={"C1": 1.0})["gas_group"] == "IIA"
+    assert classify_ex("gas", h2s=True, h2s_ppm=500)["temperature_class"] == "T3"
 
 
 def test_classify_zone_detailed():
