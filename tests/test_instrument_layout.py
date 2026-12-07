@@ -60,10 +60,14 @@ def test_positions_are_numeric_and_upstream_negative():
     layout = compute_instrument_layout("orifice", nps=8)
     for inst in layout["instruments"]:
         assert isinstance(inst["position_D"], float)
-        assert inst["position_m"] == round(inst["position_D"] * layout["od_m"], 3)
-    # The PT upstream tap sits at negative D
-    pt = [i for i in layout["instruments"] if i["type"] == "temperature"][0]
-    assert pt["position_D"] > 0
+        assert inst["position_m"] == round(inst["position_D"] * layout["D_m"], 3)
+        if inst["side"] == "upstream":
+            assert inst["position_D"] < 0, f"Upstream instrument {inst['auto_tag']} has non-negative pos {inst['position_D']}"
+        elif inst["side"] == "downstream":
+            assert inst["position_D"] > 0, f"Downstream instrument {inst['auto_tag']} has non-positive pos {inst['position_D']}"
+    # Downstream TT sits at positive D
+    tt = [i for i in layout["instruments"] if i["type"] == "temperature"][0]
+    assert tt["position_D"] > 0
 
 
 def test_summarize_layout_returns_rows():

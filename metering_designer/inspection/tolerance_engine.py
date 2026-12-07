@@ -54,8 +54,38 @@ def compute_tolerance(spec: dict, reference_values: dict) -> dict:
         hi = _resolve_expr(hi, reference_values, 100.0)
         return {"lower": lo, "upper": hi, "nominal": round((lo + hi) / 2, 2)}
 
+    elif t_type == "max_from_param":
+        base_val = reference_values.get(spec.get("base_param", "d"), 100)
+        hi = round(spec.get("factor", 0.1) * base_val, 3)
+        return {"lower": None, "upper": hi, "nominal": round(hi * 0.5, 3)}
+
     elif t_type == "min_length_D":
-        min_D = spec.get("min_factor", 10)
+        if spec.get("beta_dependent") and "beta" in reference_values:
+            beta = float(reference_values["beta"])
+            if spec.get("role") == "downstream":
+                # ISO 5167-2:2022 Table 3 Col 14A (zero additional uncertainty)
+                if beta <= 0.20:
+                    min_D = 4
+                elif beta <= 0.50:
+                    min_D = 6
+                elif beta <= 0.67:
+                    min_D = 7
+                else:
+                    min_D = 8
+            else:
+                # ISO 5167-2:2022 Table 3 Col 2A (single 90 deg bend, zero additional uncertainty)
+                if beta <= 0.20:
+                    min_D = 6
+                elif beta <= 0.40:
+                    min_D = 16
+                elif beta <= 0.50:
+                    min_D = 22
+                elif beta <= 0.60:
+                    min_D = 42
+                else:
+                    min_D = 44
+        else:
+            min_D = spec.get("min_factor", 10)
         D = reference_values.get("D", 200)
         min_val = min_D * D
         return {"lower": min_val, "upper": None, "nominal": round(min_val * 1.3, 1)}

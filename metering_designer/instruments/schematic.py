@@ -44,28 +44,28 @@ def render_schematic(
     lang: str = "tr",
     upstream_config_label: str | None = None,
 ) -> "figure":
-    """Build a matplotlib Figure of the metering run.
+    """Build a matplotlib Figure of the metering run (thread-safe, no global pyplot state).
 
     Returns a Figure; the caller renders it (st.pyplot) or serializes it.
     """
-    import matplotlib
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.patches import FancyArrow, FancyBboxPatch
 
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Circle, Rectangle, Polygon, FancyArrow, FancyBboxPatch
-
-    fig, ax = plt.subplots(figsize=(13, 5))
-    fig.patch.set_facecolor("white")
+    fig = Figure(figsize=(13, 5), facecolor="white")
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111)
 
     layout = compute_instrument_layout(meter_key, nps, conditioner_key=conditioner_key)
 
-    od_m = layout["od_m"]
-    up_D = float((straight_pipe or {}).get("upstream_required_diameters", 18) or 18)
-    down_D = float((straight_pipe or {}).get("downstream_required_diameters", 5) or 5)
+    D_m = layout.get("D_m", layout["od_m"])
+    raw_up = (straight_pipe or {}).get("upstream_required_diameters")
+    raw_down = (straight_pipe or {}).get("downstream_required_diameters")
+    up_D = float(raw_up) if raw_up is not None else 18.0
+    down_D = float(raw_down) if raw_down is not None else 5.0
 
     x0 = -(up_D + 2)      # start of drawn pipe
     x1 = (down_D + 2)     # end of drawn pipe
-    y0, y1 = 0.05, 0.95   # axes fraction; use fixed y placement
 
     # Pipeline (single line)
     ax.plot([x0, x1], [0, 0], color="#333", linewidth=3.0, solid_capstyle="butt")
@@ -76,18 +76,17 @@ def render_schematic(
         head_width=0.25, head_length=0.5, color="#333",
     ))
 
-    # Upstream disturbance symbol
+    # Upstream disturbance symbol + label
     dist_label = upstream_config_label or upstream_config.replace("_", " ").title()
     disturbance_D = -(up_D + 1)
     ax.plot([disturbance_D, disturbance_D], [-0.22, -0.06], color="#795548", linewidth=2.5)
-    ax.text(disturbance_D, 0.0, "",
-            ha="center", va="center", fontsize=9)
     _draw_disturbance(ax, disturbance_D, upstream_config)
+    ax.text(disturbance_D, 0.50, dist_label, ha="center", va="bottom", fontsize=7.5, color="#795548")
 
     # Conditioner (if any) upstream of meter
     if conditioner_key:
         cond_x = -2.0
-        ax.text(cond_x, -0.28, condenser_label(conditioner_key, lang),
+        ax.text(cond_x, -0.34, condenser_label(conditioner_key, lang),
                 ha="center", va="top", fontsize=8, color="#00897b")
         rect = FancyBboxPatch((cond_x - 0.35, -0.11), 0.7, 0.22,
                               boxstyle="round,pad=0.02", linewidth=1.5,
@@ -96,13 +95,15 @@ def render_schematic(
         ax.text(cond_x, 0.0, "FC", ha="center", va="center", fontsize=8, color="#004d40")
 
     # Meter symbol
-    _draw_meter(ax, meter_key, od_m)
+    _draw_meter(ax, meter_key, D_m)
 
     # Straight-pipe dimension lines & labels (both anchored at the meter)
+    up_prefix = _text(lang, "Giriş", "Up")
+    down_prefix = _text(lang, "Çıkış", "Down")
     _draw_dimension(ax, x0, 0, -0.20,
-                    f"Up (D): {up_D:.0f}D = {up_D * od_m:.2f} m", "#1a5276")
+                    f"{up_prefix} (D): {up_D:.0f}D = {up_D * D_m:.2f} m", "#1a5276")
     _draw_dimension(ax, 0, x1, -0.20,
-                    f"Down (D): {down_D:.0f}D = {down_D * od_m:.2f} m", "#7d3c98")
+                    f"{down_prefix} (D): {down_D:.0f}D = {down_D * D_m:.2f} m", "#7d3c98")
 
     # Instruments
     for inst in layout["instruments"]:
@@ -121,9 +122,10 @@ def render_schematic(
     ax.set_ylim(-0.85, 1.0)
     ax.axis("off")
 
-    ax.text(len(ax.get_xlim()) * 0.5, -0.75, _text(lang,
-            f"NPS {nps}  •  D = {od_m * 1000:.1f} mm  •  metre: {meter_key}",
-            f"NPS {nps}  •  D = {od_m * 1000:.1f} mm  •  meter: {meter_key}"),
+    footer_x = sum(ax.get_xlim()) * 0.5
+    ax.text(footer_x, -0.75, _text(lang,
+            f"NPS {nps}  •  D = {D_m * 1000:.1f} mm  •  sayaç: {meter_key}",
+            f"NPS {nps}  •  D = {D_m * 1000:.1f} mm  •  meter: {meter_key}"),
             ha="center", va="center", fontsize=9, color="#666")
 
     fig.tight_layout()
@@ -136,6 +138,7 @@ def condenser_label(key: str, lang: str) -> str:
         "cpa_50e": ("CPA 50E", "CPA 50E"),
         "tube_bundle_19": ("19-Tüp Demeti", "19-Tube Bundle"),
         "perforated": ("Perfore Plaka", "Perforated Plate"),
+        "perforated_plate": ("Perfore Plaka", "Perforated Plate"),
         "gallagher": ("Gallagher", "Gallagher"),
     }
     return labels.get(key, (key.title(), key.title()))[0 if lang != "en" else 1]
@@ -156,22 +159,19 @@ def render_measurement_points_schematic(
     Points are coloured by their inspection status (PASS/FAIL/PENDING).
     """
     import math
-
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.lines import Line2D
     from matplotlib.patches import Circle
 
     parsed = [_parse_point_position(p.position_label) for p in points]
     has_angle = any(a is not None for a, _ in parsed)
     has_axial = any(d is not None for _, d in parsed)
 
-    n_panels = (1 if has_angle else 0) + (1 if has_axial else 0)
-    fig, axes = plt.subplots(1, max(n_panels, 1), figsize=(4.6 * max(n_panels, 1), 3.8))
-    if max(n_panels, 1) == 1:
-        axes = [axes]
-    fig.patch.set_facecolor("white")
+    n_panels = max((1 if has_angle else 0) + (1 if has_axial else 0), 1)
+    fig = Figure(figsize=(4.6 * n_panels, 3.8), facecolor="white")
+    FigureCanvasAgg(fig)
+    axes = [fig.add_subplot(1, n_panels, i + 1) for i in range(n_panels)]
 
     panel = 0
     if has_angle:
@@ -257,13 +257,13 @@ def render_measurement_points_schematic(
 
     # Legend
     handles = [
-        plt.Line2D([0], [0], marker="o", color="w", label=_text(
+        Line2D([0], [0], marker="o", color="w", label=_text(
             lang, "Geçti", "Pass"), markerfacecolor="white",
             markeredgecolor=_MEASURE_COLOR["PASS"], markeredgewidth=1.6),
-        plt.Line2D([0], [0], marker="o", color="w", label=_text(
+        Line2D([0], [0], marker="o", color="w", label=_text(
             lang, "Kaldı", "Fail"), markerfacecolor="white",
             markeredgecolor=_MEASURE_COLOR["FAIL"], markeredgewidth=1.6),
-        plt.Line2D([0], [0], marker="o", color="w", label=_text(
+        Line2D([0], [0], marker="o", color="w", label=_text(
             lang, "Beklemede", "Pending"), markerfacecolor="white",
             markeredgecolor=_MEASURE_COLOR["PENDING"], markeredgewidth=1.6),
     ]
@@ -316,9 +316,25 @@ def render_schematic_png_bytes(
                            straight_pipe, tolerances, lang)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", facecolor="white")
-    import matplotlib.pyplot as plt
+    fig.clf()
+    return buf.getvalue()
 
-    plt.close(fig)
+
+def render_schematic_svg_bytes(
+    meter_key: str,
+    nps: int = 8,
+    upstream_config: str = "single_bend_90",
+    conditioner_key: str | None = None,
+    straight_pipe: dict | None = None,
+    tolerances: dict | None = None,
+    lang: str = "tr",
+) -> bytes:
+    """Serialize the schematic to vector SVG bytes."""
+    fig = render_schematic(meter_key, nps, upstream_config, conditioner_key,
+                           straight_pipe, tolerances, lang)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="svg", bbox_inches="tight", facecolor="white")
+    fig.clf()
     return buf.getvalue()
 
 

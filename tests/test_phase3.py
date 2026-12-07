@@ -425,7 +425,7 @@ def test_detailed_budget_geometric_contribution():
     geo_comp = next(c for c in detailed["components"] if c["name"] == "geometric_deviation")
     assert geo_comp["value_pct"] == round(geo, 4)
     assert geo_comp["source"] == "inspection"
-    assert geo_comp["type"] == "A"
+    assert geo_comp["type"] == "B"
 
     # RSS combination: sqrt(base_combined^2 + geo^2)
     expected = (base["combined_standard_uncertainty_pct"] ** 2 + geo ** 2) ** 0.5

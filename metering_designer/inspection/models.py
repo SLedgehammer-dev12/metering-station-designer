@@ -82,10 +82,11 @@ class ComponentInspection:
 
     @property
     def component_status(self) -> str:
-        if any(s == "PENDING" for s in self.all_statuses):
-            return "PENDING"
+        # Critical failures take precedence over PENDING points elsewhere
         if self.critical_failures:
             return "FAIL"
+        if any(s == "PENDING" for s in self.all_statuses):
+            return "PENDING"
         if self.failed_count > 0:
             return "CONDITIONAL"
         return "PASS"

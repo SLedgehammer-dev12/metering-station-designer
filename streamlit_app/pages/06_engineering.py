@@ -3,7 +3,9 @@ import sys, os, math
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 from metering_designer.core.i18n import get_text
 from metering_designer.core.weights import CATEGORY_LABELS_TR
-from metering_designer.piping.wall_thickness import calc_min_wall_thickness, get_od_from_nps, calc_flange_min_class
+from metering_designer.piping.wall_thickness import (
+    calc_min_wall_thickness, get_od_from_nps, calc_flange_min_class, flange_group_for_material,
+)
 from metering_designer.piping.materials import select_material
 from metering_designer.piping.schedule import recommend_schedule
 from metering_designer.safety.ex_classification import classify_ex
@@ -19,6 +21,37 @@ from metering_designer.instruments.layout import (
     INSTRUMENT_TYPE_LABELS_TR, INSTRUMENT_TYPE_LABELS_EN,
 )
 from metering_designer.instruments.schematic import render_schematic
+from metering_designer.instruments.scene3d import build_station_3d_scene, scene_to_html_bytes
+
+
+@st.cache_data(max_entries=32, ttl=3600)
+def _cached_3d_scene(
+    meter_key: str,
+    nps: int,
+    wall_mm: float,
+    upstream_config: str,
+    conditioner_key: str | None,
+    up_D: float | None,
+    down_D: float | None,
+    beta: float | None,
+    lang: str,
+):
+    sp_arg = (
+        {"upstream_required_diameters": up_D, "downstream_required_diameters": down_D}
+        if up_D is not None or down_D is not None
+        else None
+    )
+    md_arg = {"beta": beta} if beta is not None else None
+    return build_station_3d_scene(
+        meter_key=meter_key,
+        nps=nps,
+        wall_mm=wall_mm,
+        upstream_config=upstream_config,
+        conditioner_key=conditioner_key,
+        straight_pipe=sp_arg,
+        meter_details=md_arg,
+        lang=lang,
+    )
 
 lang = st.session_state.lang
 t = lambda k: get_text(k, lang)
@@ -265,7 +298,11 @@ elif "v_cone" in meter_key or "vcone" in meter_key:
         st.metric(t("metric_dp_perm"), f"{meter_details.get('dp_perm_mbar', 0):.0f} mbar")
     st.info(meter_details.get("notes", ""))
 
-st.session_state.engineering = {"meter_details": meter_details, "gas": gas}
+# Merge instead of overwriting so selections like conditioner_selected survive page reruns
+if not isinstance(st.session_state.get("engineering"), dict):
+    st.session_state.engineering = {}
+st.session_state.engineering["meter_details"] = meter_details
+st.session_state.engineering["gas"] = gas
 
 st.divider()
 
@@ -302,9 +339,10 @@ else:
     st.error(pipe.get("error"))
 
 # Flange
-flange = calc_flange_min_class(design_p, design_t, "carbon_steel" if "A106" in material else "ss_304" if "304" in material else "carbon_steel")
+flange = calc_flange_min_class(design_p, design_t, flange_group_for_material(material))
 if "error" not in flange:
     st.metric("Flanş Sınıfı", f"Class {flange.get('flange_class', '?')}#")
+    st.session_state.engineering["flange"] = flange
 else:
     st.warning(flange.get("error"))
 
@@ -441,14 +479,46 @@ st.divider()
 st.subheader(t("engineering_schematic"))
 st.caption(t("engineering_schematic_caption"))
 
-try:
-    _up_conf_label = up_conf.replace("_", " ").title()
-    _fig = render_schematic(meter_key, nps, upstream_config=up_conf,
-                            conditioner_key=cond_key, straight_pipe=sp,
-                            lang=lang, upstream_config_label=_up_conf_label)
-    st.pyplot(_fig)
-except Exception as e:
-    st.warning(f"Şematik oluşturulamadı: {e}")
+_tab_2d, _tab_3d = st.tabs([
+    t("engineering_schematic"),
+    "🧊 3D İstasyon Görünümü" if lang != "en" else "🧊 3D Station View",
+])
+
+with _tab_2d:
+    try:
+        _up_conf_label = up_conf.replace("_", " ").title()
+        _fig = render_schematic(meter_key, nps, upstream_config=up_conf,
+                                conditioner_key=cond_key, straight_pipe=sp,
+                                lang=lang, upstream_config_label=_up_conf_label)
+        st.pyplot(_fig)
+        _fig.clf()
+    except Exception as e:
+        st.warning(f"Şematik oluşturulamadı: {e}")
+
+with _tab_3d:
+    try:
+        _rec_wall = (st.session_state.engineering.get("schedule") or {}).get("recommended", {}).get("wall_mm", 8.18)
+        _fig3d = _cached_3d_scene(
+            meter_key=meter_key,
+            nps=int(nps),
+            wall_mm=float(_rec_wall or 8.18),
+            upstream_config=str(up_conf),
+            conditioner_key=cond_key,
+            up_D=float(sp.get("upstream_required_diameters")) if sp and sp.get("upstream_required_diameters") is not None else None,
+            down_D=float(sp.get("downstream_required_diameters")) if sp and sp.get("downstream_required_diameters") is not None else None,
+            beta=float(meter_details.get("beta")) if isinstance(meter_details, dict) and meter_details.get("beta") is not None else None,
+            lang=lang,
+        )
+        st.plotly_chart(_fig3d, use_container_width=True)
+        st.download_button(
+            "📥 3D Modeli İndir (HTML)" if lang != "en" else "📥 Download 3D Model (HTML)",
+            data=scene_to_html_bytes(_fig3d),
+            file_name=f"station_3d_nps{nps}_{meter_key}.html",
+            mime="text/html",
+            key="dl_3d_html",
+        )
+    except Exception as e:
+        st.warning(f"3D görünüm oluşturulamadı: {e}")
 
 st.divider()
 

@@ -90,14 +90,15 @@ def compute_instrument_layout(
     mkey = _normalize_meter_key(meter_key)
     entry = placements.get("layouts", {}).get(mkey, DEFAULT_LAYOUT)
     inst_specs = list(entry.get("instruments", []))
-    od_m = (nps * 25.4) / 1000.0 if 2 <= nps <= 48 else 0.3
+    from metering_designer.piping import pipe_id_mm
+    D_m = pipe_id_mm(nps, schedule="40") / 1000.0 if nps and nps > 0 else 0.2027
 
-    # If a conditioner is upstream, add a dedicated PT immediately before it
-    # so the conditioner pressure drop is monitored.
+    # If a conditioner is upstream (at -2D), add a dedicated PT 1D upstream of it (-3D)
+    # so the conditioner pressure drop is monitored without overlapping the FC box or orifice PT.
     if conditioner_key:
         inst_specs = list(inst_specs)
         inst_specs.insert(0, {
-            "type": "pressure", "count": 1, "position_D": -2.0, "side": "upstream",
+            "type": "pressure", "count": 1, "position_D": -3.0, "side": "upstream",
             "standard": "ISO 5167-1 Table 4 (conditioner upstream PT)",
             "auto_tag": "PT",
             "note_tr": "Statik basınç transmiteri — akış düzenleyici öncesi",
@@ -127,7 +128,7 @@ def compute_instrument_layout(
             "note_tr": spec.get("note_tr", ""),
             "note_en": spec.get("note_en", ""),
             "tag_list": tag_list,
-            "position_m": round(position_D * od_m, 3),
+            "position_m": round(position_D * D_m, 3),
         })
         counts[itype] = counts.get(itype, 0) + count
 
@@ -137,7 +138,8 @@ def compute_instrument_layout(
         "conditioner_key": conditioner_key,
         "notes": list(entry.get("notes", [])),
         "nps": nps,
-        "od_m": round(od_m, 4),
+        "D_m": round(D_m, 4),
+        "od_m": round(D_m, 4),
         "counts": counts,
     }
 

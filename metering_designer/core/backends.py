@@ -68,23 +68,23 @@ CP_FLUID_NAMES = {
 
 
 def _make_pyaga8_comp(composition: dict[str, float]) -> "pyaga8.Composition":
-    comp = pyaga8.Composition()
-    total = 0.0
+    # pyaga8.Composition fields are write-only (getattr raises AttributeError),
+    # so accumulate, normalize, and absorb residuals in a dict before setattr.
+    accum: dict[str, float] = {}
     for key, name in COMPONENT_MAP_PYAGA8.items():
         mol = composition.get(key, 0)
-        if mol > 0:
-            setattr(comp, name, mol)
-            total += mol
-    if abs(total - 1.0) > 0.001 and total > 0:
-        for name in COMPONENT_MAP_PYAGA8.values():
-            val = getattr(comp, name, 0)
-            setattr(comp, name, val / total)
-    # pyaga8 panics when fractions do not sum to exactly 1.0; force the last
-    # nonzero component to absorb any floating-point residual.
-    names = [n for n in COMPONENT_MAP_PYAGA8.values() if getattr(comp, n, 0) > 0]
+        if mol and mol > 0:
+            accum[name] = accum.get(name, 0.0) + float(mol)
+    total = sum(accum.values())
+    if total > 0 and abs(total - 1.0) > 1e-12:
+        for name in accum:
+            accum[name] /= total
+    names = [n for n, v in accum.items() if v > 0]
     if names:
-        remaining = 1.0 - sum(getattr(comp, n, 0) for n in names[:-1])
-        setattr(comp, names[-1], max(0.0, remaining))
+        accum[names[-1]] = max(0.0, 1.0 - sum(accum[n] for n in names[:-1]))
+    comp = pyaga8.Composition()
+    for name, val in accum.items():
+        setattr(comp, name, val)
     return comp
 
 
@@ -107,34 +107,31 @@ def _z_pyaga8_detail(P_kPa: float, T_K: float, composition: dict) -> tuple[float
 
 
 def _z_coolprop(P_Pa: float, T_K: float, composition: dict) -> tuple[float, float, float, str]:
-    total = sum(v for v in composition.values() if v > 0)
-    x_clean = {CP_FLUID_NAMES.get(k, k): v / total for k, v in composition.items()
-               if v > 0 and k in CP_FLUID_NAMES}
-    if not x_clean:
+    kept_total = sum(v for k, v in composition.items() if v > 0 and k in CP_FLUID_NAMES)
+    if kept_total <= 0:
         raise ValueError("No CoolProp-compatible components in composition")
+    # Renormalize strictly over components actually passed to CoolProp so mole fractions sum to 1.0
+    x_clean: dict[str, float] = {}
+    for k, v in composition.items():
+        if v > 0 and k in CP_FLUID_NAMES:
+            fname = CP_FLUID_NAMES[k]
+            x_clean[fname] = x_clean.get(fname, 0.0) + v / kept_total
 
     fluids_str = "&".join(x_clean.keys())
 
     try:
-        # PropsSI has no mole-fraction argument; pass the composition through
-        # AbstractState so mixture Z/density are computed at the real mole
-        # fractions instead of failing and falling back to pure methane.
         AS = CP.AbstractState("HEOS", fluids_str)
         AS.set_mole_fractions(list(x_clean.values()))
         AS.update(CP.PT_INPUTS, P_Pa, T_K)
         Z = AS.keyed_output(CP.iZ)
         Dmass = AS.keyed_output(CP.iDmass)
+        total = sum(v for v in composition.values() if v > 0)
         MOLAR_MASSES = get_molar_masses()
-        # Molar mass from the internal table (g/mol == kg/kmol numerically).
         M_gmol = sum(composition.get(k, 0) * MOLAR_MASSES.get(k, 0)
                      for k in MOLAR_MASSES) / total if total > 0 else 20.0
-        # Contract: d_kmol in kmol/m³, M in g/mol.
         return Z, Dmass / M_gmol, M_gmol, "CoolProp HEOS (GERG-2008 mixture)"
-    except Exception:
-        Z_meth = CP.PropsSI("Z", "P", P_Pa, "T", T_K, "Methane")
-        D_meth = CP.PropsSI("D", "P", P_Pa, "T", T_K, "Methane")
-        M_mmol = 0.016043
-        return Z_meth, D_meth / (M_mmol * 1000), M_mmol * 1000, "CoolProp Methane-only (mixture failed)"
+    except Exception as e:
+        raise ValueError(f"CoolProp mixture calculation failed: {e}")
 
 
 def _z_thermo(P_Pa: float, T_K: float, composition: dict) -> tuple[float, float, float, str]:
@@ -186,8 +183,12 @@ def calc_speed_of_sound_pyaga8(P_bar: float, T_C: float, composition: dict) -> f
         d.calc_properties()
         w = getattr(d, "w", None)
         return float(w) if w is not None else None
-    except BaseException:
-        # pyaga8 may panic (BaseException) on unsupported compositions.
+    except Exception:
+        return None
+    except BaseException as e:
+        if isinstance(e, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+            raise
+        # pyaga8 Rust PanicException subclasses BaseException directly
         return None
 
 
@@ -220,6 +221,8 @@ def _calc_z_factor_impl(P_bar: float, T_C: float, composition: dict[str, float])
         except Exception as e:
             errors.append(f"pyaga8: {e}")
         except BaseException as e:
+            if isinstance(e, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+                raise
             # pyaga8 raises PanicException (BaseException) on unnormalized or
             # unsupported compositions — must not crash the fallback chain.
             errors.append(f"pyaga8 panic: {e}")

@@ -1,5 +1,5 @@
 """
-ISO 5168 / ISO 61508 measurement uncertainty budget calculation.
+ISO 5168 / JCGM 100 (GUM) measurement uncertainty budget calculation.
 """
 
 import math
@@ -71,16 +71,42 @@ UNCERTAINTY_FACTORS = {
         "temperature_transmitter": {"value": 0.02, "type": "B", "distribution": "rectangular"},
         "flow_computer": {"value": 0.01, "type": "B", "distribution": "rectangular"},
     },
+    "venturi": {
+        "meter": {"value": 0.50, "type": "B", "distribution": "normal"},
+        "calibration": {"value": 0.15, "type": "B", "distribution": "normal"},
+        "dp_transmitter": {"value": 0.10, "type": "B", "distribution": "normal"},
+        "gc_composition": {"value": 0.10, "type": "B", "distribution": "normal"},
+        "pressure_transmitter": {"value": 0.05, "type": "B", "distribution": "rectangular"},
+        "temperature_transmitter": {"value": 0.02, "type": "B", "distribution": "rectangular"},
+        "flow_computer": {"value": 0.01, "type": "B", "distribution": "rectangular"},
+    },
+}
+
+_METER_ALIASES = {
+    "classical_venturi": "venturi",
+    "pd_meter": "positive_displacement",
+    "pd": "positive_displacement",
+    "v_cone": "vcone",
 }
 
 
-def calc_uncertainty_budget(meter_key: str) -> dict:
+def _resolve_uncertainty_factors(meter_key: str) -> dict:
+    k = str(meter_key or "").strip().lower()
+    if k in _METER_ALIASES:
+        k = _METER_ALIASES[k]
+    if k in UNCERTAINTY_FACTORS:
+        return UNCERTAINTY_FACTORS[k]
     for full_key in UNCERTAINTY_FACTORS:
-        if full_key in meter_key:
-            factors = UNCERTAINTY_FACTORS[full_key]
-            break
-    else:
-        factors = UNCERTAINTY_FACTORS.get(meter_key, UNCERTAINTY_FACTORS["orifice"])
+        if full_key in k:
+            return UNCERTAINTY_FACTORS[full_key]
+    raise ValueError(
+        f"Unknown meter_key '{meter_key}' for uncertainty budget. "
+        f"Valid: {', '.join(UNCERTAINTY_FACTORS.keys())}"
+    )
+
+
+def calc_uncertainty_budget(meter_key: str) -> dict:
+    factors = _resolve_uncertainty_factors(meter_key)
 
     components = []
     sum_squares = 0.0
@@ -165,6 +191,11 @@ def calc_uncertainty_budget_detailed(
         gum_combined_standard_uncertainty_pct, gum_std_uncertainty, gum_expanded_k2_pct
     """
     # 1. Get the basic budget
+    if geometric_contribution_pct is None:
+        geometric_contribution_pct = 0.0
+    if not isinstance(geometric_contribution_pct, (int, float)) or math.isnan(geometric_contribution_pct) or geometric_contribution_pct < 0:
+        raise ValueError(f"geometric_contribution_pct must be a non-negative finite number, got {geometric_contribution_pct!r}")
+
     basic = calc_uncertainty_budget(meter_key)
 
     # 2. Build additional components
@@ -198,13 +229,13 @@ def calc_uncertainty_budget_detailed(
         })
         sum_squares_extra += std_val ** 2
 
-    # 2b. Geometric contribution from inspection non-conformances
-    if geometric_contribution_pct and geometric_contribution_pct > 0:
+    # 2b. Geometric contribution from inspection non-conformances (Type B from inspection tolerances/specs)
+    if geometric_contribution_pct > 0:
         extra_components.append({
             "name": "geometric_deviation",
             "value_pct": round(geometric_contribution_pct, 4),
             "source": "inspection",
-            "type": "A",
+            "type": "B",
             "distribution": "normal",
             "description": "Geometric deviation contribution from inspection findings",
             "standard_uncertainty_pct": round(geometric_contribution_pct, 4),

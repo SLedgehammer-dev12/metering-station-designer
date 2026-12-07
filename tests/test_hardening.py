@@ -203,9 +203,9 @@ def test_uncertainty_unknown_meter_falls_back_with_marker():
 # ─────────────────────────────────────────────
 def test_stress_table_ambient_and_range_keys_parsed():
     from metering_designer.piping.wall_thickness import _parse_temp_key
-    assert _parse_temp_key("ambient") == 20.0
+    assert _parse_temp_key("ambient") == 38.0
     assert _parse_temp_key("50") == 50.0
-    assert _parse_temp_key("-29_to_40") == -29.0
+    assert _parse_temp_key("-29_to_40") == 40.0
     assert _parse_temp_key("100") == 100.0
 
 

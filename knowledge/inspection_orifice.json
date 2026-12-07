@@ -12,17 +12,17 @@
           "unit": "mm",
           "points": {"count": 4, "angular": true, "spacing": 45},
           "tolerance": {"type": "percentage_or_absolute", "percentage": 0.05, "absolute_mm": 0.01, "base_param": "d", "use": "larger"},
-          "clause": "ISO 5167-2 §5.1.3",
+          "clause": "ISO 5167-2:2022 §5.1.8",
           "criticality": "CRITICAL",
-          "uncertainty_factor": 0.5
+          "uncertainty_factor": 2.0
         },
         "E_thickness": {
           "label_tr": "Plaka Kalınlığı (E)",
           "label_en": "Plate Thickness (E)",
           "unit": "mm",
           "points": {"count": 1},
-          "tolerance": {"type": "range_from_D", "min_factor": 0.005, "max_factor": 0.02},
-          "clause": "ISO 5167-2 §5.1.4",
+          "tolerance": {"type": "range_from_D", "min_factor": 0.005, "max_factor": 0.05},
+          "clause": "ISO 5167-2:2022 §5.1.5.3",
           "criticality": "MAJOR"
         },
         "e_edge_thickness": {
@@ -31,8 +31,9 @@
           "unit": "mm",
           "points": {"count": 1},
           "tolerance": {"type": "range_from_D", "min_factor": 0.005, "max_factor": 0.02},
-          "clause": "ISO 5167-2 §5.1.5",
-          "criticality": "CRITICAL"
+          "clause": "ISO 5167-2:2022 §5.1.5.1",
+          "criticality": "CRITICAL",
+          "uncertainty_factor": 0.2
         },
         "edge_sharpness": {
           "label_tr": "Kenar Keskinliği",
@@ -46,28 +47,26 @@
             {"value": "visible_light", "label_tr": "Belirgin yansıma (Red)", "label_en": "Visible reflection (Reject)", "status": "FAIL"},
             {"value": "rounded", "label_tr": "Yuvarlak kenar (Red)", "label_en": "Rounded edge (Reject)", "status": "FAIL"}
           ],
-          "clause": "ISO 5167-2 §5.1.6",
-          "criticality": "CRITICAL"
+          "clause": "ISO 5167-2:2022 §5.1.7.2",
+          "criticality": "CRITICAL",
+          "uncertainty_factor": 0.5
         },
         "Ra_upstream": {
           "label_tr": "Yüzey Pürüzlülüğü Ra (upstream)",
           "label_en": "Surface Roughness Ra (upstream)",
           "unit": "μm",
           "points": {"count": 1},
-          "tolerance": {"type": "conditional_max", "conditions": [
-            {"if": {"param": "beta", "op": ">", "value": 0.6}, "max": 0.4},
-            {"if": {"param": "beta", "op": "<=", "value": 0.6}, "max": 0.8}
-          ]},
-          "clause": "ISO 5167-2 §5.1.2",
+          "tolerance": {"type": "max_from_param", "base_param": "d", "factor": 0.1},
+          "clause": "ISO 5167-2:2022 §5.1.3.2",
           "criticality": "MAJOR"
         },
         "flatness": {
-          "label_tr": "Düzlemsellik (upstream yüz)",
-          "label_en": "Flatness (upstream face)",
-          "unit": "mm/100mm",
+          "label_tr": "Düzlemsellik (upstream yüz eğimi)",
+          "label_en": "Flatness (upstream face slope)",
+          "unit": "%",
           "points": {"count": 1},
-          "tolerance": {"type": "max_value", "value": 0.01},
-          "clause": "ISO 5167-2 §5.1.1",
+          "tolerance": {"type": "max_value", "value": 0.5},
+          "clause": "ISO 5167-2:2022 §5.1.3.1",
           "criticality": "MAJOR"
         },
         "chamfer_angle": {
@@ -110,8 +109,8 @@
           "label_en": "Upstream Straight Length",
           "unit": "mm",
           "points": {"count": 1},
-          "tolerance": {"type": "min_length_D", "min_factor": 15, "beta_dependent": true, "default_min_D": 15},
-          "clause": "ISO 5167-2 §6.3 Tablo 3",
+          "tolerance": {"type": "min_length_D", "min_factor": 15, "beta_dependent": true, "role": "upstream", "default_min_D": 15},
+          "clause": "ISO 5167-2:2022 §6.3 Tablo 3",
           "criticality": "MAJOR"
         },
         "downstream_length": {
@@ -119,8 +118,8 @@
           "label_en": "Downstream Straight Length",
           "unit": "mm",
           "points": {"count": 1},
-          "tolerance": {"type": "min_length_D", "min_factor": 5, "default_min_D": 5},
-          "clause": "ISO 5167-2 §6.3",
+          "tolerance": {"type": "min_length_D", "min_factor": 5, "beta_dependent": true, "role": "downstream", "default_min_D": 5},
+          "clause": "ISO 5167-2:2022 §6.3 Tablo 3",
           "criticality": "MINOR"
         },
         "internal_roughness": {

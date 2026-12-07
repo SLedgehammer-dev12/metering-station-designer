@@ -4,6 +4,7 @@ Generates professional PDF reports from metering calculation data.
 """
 
 import datetime
+import html as _html
 from pathlib import Path
 
 
@@ -117,82 +118,57 @@ REPORT_TEMPLATE = """
 """
 
 
-def generate_pdf_report(
-    data: dict,
-    output_path: str | Path = "metering_report.pdf",
-    lang: str = "tr",
-) -> str:
-    """Generate a PDF report from metering calculation data.
+def _safe_url_fetcher(url: str, *args, **kwargs):
+    """Restrict WeasyPrint external fetches to embedded data: URIs (prevents file:// / SSRF)."""
+    if not str(url).startswith("data:"):
+        raise ValueError(f"Blocked external resource URL in PDF report: {url!r}")
+    return weasyprint.default_url_fetcher(url, *args, **kwargs)
 
-    Args:
-        data: Dictionary with keys:
-            - meter_type: str
-            - standard_ref: str (e.g., "ISO 5167-2:2003 / AGA 3")
-            - pressure: float (bar)
-            - temperature: float (°C)
-            - flow_max: float (Sm³/h)
-            - flow_min: float (Sm³/h)
-            - density_op: float (kg/m³)
-            - viscosity: float (Pa·s)
-            - z_factor: float
-            - sizing_results: dict (key-value pairs for the sizing table)
-            - uncertainty_components: list[dict]
-            - combined_uncertainty: float (%)
-            - expanded_k2: float (%)
-            - gas_properties: dict
-            - notes: list[str]
-            - schematic_png_b64: str (optional, base64 PNG)
-            - instrument_table_rows: list[dict] (optional)
-            - straight_pipe: dict (optional)
-        output_path: Path to save the PDF file.
-        lang: "tr" or "en" for report section labels.
 
-    Returns:
-        Absolute path to generated PDF file, or error message string.
-    """
-    if not HAS_WEASYPRINT:
-        msg = "WeasyPrint is not installed. Install with: pip install weasyprint"
-        return msg
+def _esc(val) -> str:
+    return _html.escape("" if val is None else str(val), quote=True)
 
+
+def build_pdf_html(data: dict, lang: str = "tr") -> str:
+    """Build sanitized HTML document for the metering station PDF report."""
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     # Sizing rows
-    sizing_items = data.get("sizing_results", {})
+    sizing_items = data.get("sizing_results", {}) or {}
     sizing_rows = ""
     for key, val in sizing_items.items():
-        if isinstance(val, float):
-            val_str = f"{val:.4f}"
-        else:
-            val_str = str(val)
-        sizing_rows += f"<tr><td>{key}</td><td>{val_str}</td><td>—</td></tr>\n"
+        val_str = f"{val:.4f}" if isinstance(val, float) else _esc(val)
+        sizing_rows += f"<tr><td>{_esc(key)}</td><td>{val_str}</td><td>—</td></tr>\n"
 
     # Uncertainty rows
-    uncertainty_components = data.get("uncertainty_components", [])
+    uncertainty_components = data.get("uncertainty_components", []) or []
     uncertainty_rows = ""
     for comp in uncertainty_components:
+        raw_val = comp.get("value_pct", 0)
+        try:
+            val_fmt = f"{float(raw_val):.4f}" if raw_val is not None else "—"
+        except (TypeError, ValueError):
+            val_fmt = _esc(raw_val)
         uncertainty_rows += (
-            f"<tr><td>{comp.get('name', '')}</td>"
-            f"<td>{comp.get('value_pct', 0):.4f}</td>"
-            f"<td>{comp.get('type', '')}</td>"
-            f"<td>{comp.get('distribution', '')}</td></tr>\n"
+            f"<tr><td>{_esc(comp.get('name', ''))}</td>"
+            f"<td>{val_fmt}</td>"
+            f"<td>{_esc(comp.get('type', ''))}</td>"
+            f"<td>{_esc(comp.get('distribution', ''))}</td></tr>\n"
         )
 
     # Gas properties rows
-    gas_items = data.get("gas_properties", {})
+    gas_items = data.get("gas_properties", {}) or {}
     gas_rows = ""
     for key, val in gas_items.items():
-        if isinstance(val, float):
-            val_str = f"{val:.4f}"
-        else:
-            val_str = str(val)
-        gas_rows += f"<tr><td>{key}</td><td>{val_str}</td><td>—</td></tr>\n"
+        val_str = f"{val:.4f}" if isinstance(val, float) else _esc(val)
+        gas_rows += f"<tr><td>{_esc(key)}</td><td>{val_str}</td><td>—</td></tr>\n"
 
     # Notes section
-    notes = data.get("notes", [])
+    notes = data.get("notes", []) or []
     if notes:
         notes_html = "<ul>\n"
         for note in notes:
-            notes_html += f"  <li>{note}</li>\n"
+            notes_html += f"  <li>{_esc(note)}</li>\n"
         notes_html += "</ul>\n"
     else:
         notes_html = "<p>No warnings.</p>\n"
@@ -205,10 +181,10 @@ def generate_pdf_report(
         schematic_html = (
             f'<h2 style="margin-top:24px;">{title}</h2>\n'
             f'<div class="schematic"><img alt="schematic" '
-            f'src="data:image/png;base64,{png_b64}"/></div>\n'
+            f'src="data:image/png;base64,{_esc(png_b64)}"/></div>\n'
         )
     inst_rows_html = ""
-    inst_rows = data.get("instrument_table_rows", [])
+    inst_rows = data.get("instrument_table_rows", []) or []
     if inst_rows:
         t_tag = "Tag" if lang != "tr" else "Etiket"
         t_type = "Type" if lang != "tr" else "Tip"
@@ -217,10 +193,11 @@ def generate_pdf_report(
         t_side = "Side" if lang != "tr" else "Taraf"
         t_std = "Standard" if lang != "tr" else "Standart"
         for r in inst_rows:
+            tag_val = r.get("tag") or r.get("tag_list", "")
             inst_rows_html += (
-                f"<tr><td>{r.get('tag_list','')}</td><td>{r.get('type','')}</td>"
-                f"<td>{r.get('count','')}</td><td>{r.get('position_D','')}</td>"
-                f"<td>{r.get('side','')}</td><td>{r.get('standard','')}</td></tr>\n"
+                f"<tr><td>{_esc(tag_val)}</td><td>{_esc(r.get('type', ''))}</td>"
+                f"<td>{_esc(r.get('count', ''))}</td><td>{_esc(r.get('position_D', ''))}</td>"
+                f"<td>{_esc(r.get('side', ''))}</td><td>{_esc(r.get('standard', ''))}</td></tr>\n"
             )
         schematic_html += (
             f'<h3 style="margin-top:10px;">{"Instruments" if lang != "tr" else "Enstrümanlar"}</h3>\n'
@@ -271,29 +248,41 @@ def generate_pdf_report(
 
     fmt = dict({
         "generated_at": now,
-        "meter_type_val": data.get("meter_type", "N/A"),
-        "standard_ref_val": data.get("standard_ref", "N/A"),
-        "pressure": data.get("pressure", "N/A"),
-        "temperature": data.get("temperature", "N/A"),
-        "flow_max_val": data.get("flow_max", "N/A"),
-        "flow_min_val": data.get("flow_min", "N/A"),
-        "density_op_val": data.get("density_op", "N/A"),
-        "viscosity_val": data.get("viscosity", "N/A"),
-        "z_factor": data.get("z_factor", "N/A"),
+        "meter_type_val": _esc(data.get("meter_type", "N/A")),
+        "standard_ref_val": _esc(data.get("standard_ref", "N/A")),
+        "pressure": _esc(data.get("pressure", "N/A")),
+        "temperature": _esc(data.get("temperature", "N/A")),
+        "flow_max_val": _esc(data.get("flow_max", "N/A")),
+        "flow_min_val": _esc(data.get("flow_min", "N/A")),
+        "density_op_val": _esc(data.get("density_op", "N/A")),
+        "viscosity_val": _esc(data.get("viscosity", "N/A")),
+        "z_factor": _esc(data.get("z_factor", "N/A")),
         "sizing_rows": sizing_rows,
         "uncertainty_rows": uncertainty_rows,
-        "combined_uncertainty": data.get("combined_uncertainty", "N/A"),
-        "expanded_k2_val": data.get("expanded_k2", "N/A"),
+        "combined_uncertainty": _esc(data.get("combined_uncertainty", "N/A")),
+        "expanded_k2_val": _esc(data.get("expanded_k2", "N/A")),
         "gas_rows": gas_rows,
         "notes_section": notes_html,
         "schematic_section": schematic_html,
     })
     fmt.update(L)
+    return REPORT_TEMPLATE.format(**fmt)
 
-    html = REPORT_TEMPLATE.format(**fmt)
+
+def generate_pdf_report(
+    data: dict,
+    output_path: str | Path = "metering_report.pdf",
+    lang: str = "tr",
+) -> str:
+    """Generate a PDF report from metering calculation data."""
+    if not HAS_WEASYPRINT:
+        msg = "WeasyPrint is not installed. Install with: pip install weasyprint"
+        return msg
+
+    html_doc = build_pdf_html(data, lang=lang)
 
     try:
-        doc = weasyprint.HTML(string=html)
+        doc = weasyprint.HTML(string=html_doc, url_fetcher=_safe_url_fetcher)
         output_path = Path(output_path).resolve()
         doc.write_pdf(str(output_path))
         return str(output_path)
@@ -312,7 +301,7 @@ def generate_pdf_from_results(
     """Convenience wrapper that builds the data dict from individual results."""
     data = {
         "meter_type": meter_type,
-        "standard_ref": uncertainty_result.get("coverage_factor_comment", "ISO 5168"),
+        "standard_ref": sizing_result.get("standard", "ISO 5168 / ISO 5167"),
         "pressure": gas_result.get("P_bar", sizing_result.get("P_oper_bar", 0)),
         "temperature": gas_result.get("T_C", sizing_result.get("T_oper_C", 0)),
         "flow_max": sizing_result.get("q_max_Sm3h", 0),

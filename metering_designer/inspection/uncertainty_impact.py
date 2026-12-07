@@ -21,12 +21,16 @@ def compute_geometric_uncertainty(report) -> float:
     """
     total_contribution_sq = 0.0
 
+    beta = getattr(report, "beta", None)
     for comp in report.components:
         for param in comp.parameters:
             if param.overall_status == "PASS" or param.overall_status == "PENDING":
                 continue
 
             factor = param.uncertainty_factor
+            if param.key == "d_diameter" and beta is not None and 0 < beta < 1:
+                # Orifice sensitivity: qm proportional to d^2 / sqrt(1 - beta^4) => c_d = 2 / (1 - beta^4)
+                factor = 2.0 / (1.0 - beta ** 4)
             if factor <= 0:
                 continue
 
@@ -37,12 +41,15 @@ def compute_geometric_uncertainty(report) -> float:
                     total_contribution_sq += (factor * 0.2) ** 2
                 continue
 
-            for point in param.points:
-                if point.measured is None or point.status == "PASS":
-                    continue
-                deviation_pct = abs(point.measured - point.nominal) / point.nominal * 100 if point.nominal > 0 else 0
-                contribution = factor * deviation_pct
-                total_contribution_sq += contribution ** 2
+            # Aggregate failing points of a single parameter by RMS once (avoids sqrt(N) over-counting)
+            point_deviations = [
+                abs(pt.measured - pt.nominal) / pt.nominal * 100
+                for pt in param.points
+                if pt.measured is not None and pt.status != "PASS" and pt.nominal > 0
+            ]
+            if point_deviations:
+                rms_dev_pct = math.sqrt(sum(d ** 2 for d in point_deviations) / len(point_deviations))
+                total_contribution_sq += (factor * rms_dev_pct) ** 2
 
     return math.sqrt(total_contribution_sq)
 

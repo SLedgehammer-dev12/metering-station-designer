@@ -17,6 +17,15 @@ CATEGORY_LABELS_TR = {
     "project_specific": "Proje Özel Faktörler",
 }
 
+CATEGORY_LABELS_EN = {
+    "technical_fitness": "Technical Fitness",
+    "accuracy_metrology": "Accuracy & Metrology",
+    "operational_ease": "Operational Ease",
+    "cost": "Cost",
+    "implementability": "Implementability",
+    "project_specific": "Project Specific",
+}
+
 
 def normalize_weights(weights: dict[str, float]) -> dict[str, float]:
     total = sum(weights.values())

@@ -38,6 +38,35 @@ No change to calculation outputs (ISO 5167 / AGA 8 / GERG-2008 / ASME unchanged)
   state; score table and justification card follow language switches; PDF now uses real gas
   properties and meter sizing; composition sanity no longer misreads 1.0 % as 100 %.
 
+### P1 & P2 standard-verified fixes + interactive 3D view (`tests/test_phase_p1_p2.py`)
+- **ASME B16.5-2020 & Piping (`asme_b165_ratings.json`, `wall_thickness.py`):**
+  updated Carbon Steel (Group 2-1.1), SS 304 (2-2.1), and SS 316 (2-2.2) flange ratings to
+  ASME B16.5-2020 bar tables; parsed `ambient` as `38 °C` and range keys (e.g. `-29_to_40`)
+  at their upper bound; rejected out-of-range temperatures, unknown standards, and unknown
+  B31.8 location classes; implemented ASME B31.4 §404.1.2 (`0.72·SMYS·E`), high-temp B31.3
+  austenitic Y-factor (`Table 304.1.1`) and thick-wall warnings, exact/normalized material
+  matching, and `flange_group_for_material()` wired into Page 06.
+- **ISO 5167-2:2022 Orifice Inspection & Uncertainty (`inspection_orifice.json`,
+  `tolerance_engine.py`, `models.py`, `uncertainty_impact.py`, `uncertainty.py`):**
+  updated plate thickness `E <= 0.05D` (§5.1.5.3), upstream roughness `Ra < 10^-4·d` (§5.1.3.2),
+  flatness slope `< 0.5%` (§5.1.3.1), and β-dependent straight-pipe requirements (Table 3);
+  `component_status` prioritizes CRITICAL failures over PENDING points; orifice `d_diameter`
+  sensitivity uses `2/(1-β^4)` and aggregates multi-point failures by RMS once; added
+  `classical_venturi`/`pd_meter` aliases and unknown-meter rejection in `uncertainty.py`.
+- **Backends & Reports (`backends.py`, `pdf_report.py`, `excel_report.py`, `weights.py`):**
+  fixed write-only `pyaga8.Composition` accumulation via dict before `setattr`, CoolProp
+  component renormalization without silent methane fallback, and `BaseException` signal safety;
+  added HTML escaping and a restrictive `data:`-only WeasyPrint `url_fetcher` in PDF generation;
+  made Excel Standards sheet reflect actual `engineering` outputs and added full English
+  localization (`CATEGORY_LABELS_EN`).
+- **2D Schematic & Interactive 3D View (`instrument_placements.json`, `layout.py`,
+  `schematic.py`, `scene3d.py`, `06_engineering.py`):** fixed orifice PT placement (`-1.0D`)
+  and conditioner PT (`-3.0D`), switched diameter scaling to `pipe_id_mm(nps)`, fixed footer
+  centering and `0D` straight-pipe preservation, switched `schematic.py` to thread-safe
+  `Figure`/`FigureCanvasAgg`, added SVG export (`render_schematic_svg_bytes`), built Plotly
+  3D station model (`build_station_3d_scene` + HTML export), and integrated 2D/3D tabs into
+  Page 06 while preserving `conditioner_selected` across reruns.
+
 ### Deferred (from /review and /ship, non-blocking)
 - `load_json` / `_load_json` return shared mutable dicts; wrap in
   `MappingProxyType` or deepcopy if a caller ever mutates them.

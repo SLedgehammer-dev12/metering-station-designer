@@ -17,7 +17,7 @@
         {"type": "differential_pressure", "count": 1, "position_D": 1.0, "side": "dP",
          "standard": "ISO 5167-2 §5.1.5 (flange/DD taps)", "auto_tag": "FT",
          "note_tr": "Diferansiyel basınç transmiteri (flanş tap veya D-D/2 tap)", "note_en": "Differential pressure transmitter (flange taps or D-D/2 taps)"},
-        {"type": "pressure", "count": 1, "position_D": 1.0, "side": "upstream",
+        {"type": "pressure", "count": 1, "position_D": -1.0, "side": "upstream",
          "standard": "ISO 5167-2 §5.1.5", "auto_tag": "PT",
          "note_tr": "Statik basınç transmiteri — upstream alım noktası", "note_en": "Static pressure transmitter — upstream tap"},
         {"type": "temperature", "count": 1, "position_D": 5.0, "side": "downstream",

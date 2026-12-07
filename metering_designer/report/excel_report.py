@@ -13,7 +13,7 @@ try:
 except ImportError:
     HAS_OPENPYXL = False
 
-from metering_designer.core.weights import CATEGORY_LABELS_TR
+from metering_designer.core.weights import CATEGORY_LABELS_TR, CATEGORY_LABELS_EN
 
 
 def _fmt_labels(lang: str = "tr") -> dict:
@@ -102,13 +102,20 @@ def generate_excel_report(
 
     # Sheet 1: Executive Summary
     ws1 = wb.active
-    ws1.title = "Ozet"
     L = _fmt_labels(lang)
+    en = lang != "tr"
+    ws1.title = "Summary" if en else "Ozet"
+    cat_labels = CATEGORY_LABELS_EN if en else CATEGORY_LABELS_TR
+    sel_name = selected_meter.name_en if en and hasattr(selected_meter, "name_en") else selected_meter.name_tr
 
     ws1.cell(row=1, column=1, value=L["title"]).font = title_font
     ws1.merge_cells("A1:D1")
-    ws1.cell(row=2, column=1, value=f"Proje: {project.get('name','-')}  |  Konum: {project.get('location','-')}")
-    ws1.cell(row=3, column=1, value=f"Tarih: {project.get('date','-')}  |  Etiket: {project.get('tag','-')}")
+    lbl_proj = "Project" if en else "Proje"
+    lbl_loc = "Location" if en else "Konum"
+    lbl_date = "Date" if en else "Tarih"
+    lbl_tag = "Tag" if en else "Etiket"
+    ws1.cell(row=2, column=1, value=f"{lbl_proj}: {project.get('name','-')}  |  {lbl_loc}: {project.get('location','-')}")
+    ws1.cell(row=3, column=1, value=f"{lbl_date}: {project.get('date','-')}  |  {lbl_tag}: {project.get('tag','-')}")
 
     ws1.cell(row=5, column=1, value=L["sub1"]).font = Font(bold=True, size=12, color="C62828")
     ws1.merge_cells("A5:D5")
@@ -117,7 +124,7 @@ def generate_excel_report(
     ws1.cell(row=7, column=1, value=L["intro2"])
     ws1.merge_cells("A7:D7")
     ws1.cell(row=9, column=1, value=L["sel_meter"]).font = Font(bold=True, size=12)
-    ws1.cell(row=10, column=1, value=f"{L['type']} {selected_meter.name_tr}")
+    ws1.cell(row=10, column=1, value=f"{L['type']} {sel_name}")
     ws1.cell(row=10, column=2, value=f"{L['score']} {selected_meter.total_score}/100")
     ws1.cell(row=10, column=3, value=f"Tier: {selected_meter.tier_label}")
 
@@ -138,19 +145,20 @@ def generate_excel_report(
     ws2.cell(row=1, column=1, value=L["scoring_title"]).font = title_font
     ws2.merge_cells("A1:G1")
 
-    headers = L["scoring_headers"] + list(CATEGORY_LABELS_TR.values())
+    headers = L["scoring_headers"] + list(cat_labels.values())
     for c, h in enumerate(headers, 1):
         ws2.cell(row=3, column=c, value=h)
     style_header(ws2, 3, len(headers))
 
     for i, m in enumerate(scored_meters, 1):
         r = i + 3
+        m_name = m.name_en if en and hasattr(m, "name_en") else m.name_tr
         ws2.cell(row=r, column=1, value=i)
-        ws2.cell(row=r, column=2, value=m.name_tr)
+        ws2.cell(row=r, column=2, value=m_name)
         ws2.cell(row=r, column=3, value=m.total_score)
         ws2.cell(row=r, column=4, value=m.tier_label)
         col = 5
-        for ck in CATEGORY_LABELS_TR:
+        for ck in cat_labels:
             cat = m.categories.get(ck)
             ws2.cell(row=r, column=col, value=round(cat.score, 2) if cat else 0)
             col += 1
@@ -160,7 +168,7 @@ def generate_excel_report(
 
     # Sheet 3: Detailed Scoring (selected meter)
     ws3 = wb.create_sheet(L["sheet_detail"])
-    ws3.cell(row=1, column=1, value=L["detail_title"].format(m=selected_meter.name_tr)).font = title_font
+    ws3.cell(row=1, column=1, value=L["detail_title"].format(m=sel_name)).font = title_font
     ws3.cell(row=3, column=1, value=L["detail_headers"][0]).font = Font(bold=True)
     ws3.cell(row=3, column=2, value=L["detail_headers"][1]).font = Font(bold=True)
     ws3.cell(row=3, column=3, value=L["detail_headers"][2]).font = Font(bold=True)
@@ -169,7 +177,7 @@ def generate_excel_report(
     style_header(ws3, 3, 5)
 
     r = 4
-    for ck, cl in CATEGORY_LABELS_TR.items():
+    for ck, cl in cat_labels.items():
         cat = selected_meter.categories.get(ck)
         if not cat:
             continue
@@ -196,14 +204,15 @@ def generate_excel_report(
         for i, cond in enumerate(conditioners[:5], 1):
             r = i + 3
             ws4.cell(row=r, column=1, value=i)
-            ws4.cell(row=r, column=2, value=cond["name_tr"])
+            cname = cond.get("name_en", cond["name_tr"]) if en else cond["name_tr"]
+            ws4.cell(row=r, column=2, value=cname)
             ws4.cell(row=r, column=3, value=cond["total_score"])
             ws4.cell(row=r, column=4, value=cond["k_factor"])
             ws4.cell(row=r, column=5, value=cond["reduction_pct"])
             ws4.cell(row=r, column=6, value=L["yes"] if cond["iso_compliant"] else L["no"])
             ws4.cell(row=r, column=7, value=cond["effective_length_m"])
 
-    # Sheet 5: Standards Checklist
+    # Sheet 5: Standards Checklist (reflects actual engineering outputs rather than unconditional checkmarks)
     ws5 = wb.create_sheet(L["sheet_std"])
     ws5.cell(row=1, column=1, value=L["std_title"]).font = title_font
     ws5.cell(row=3, column=1, value=L["std_headers"][0]).font = Font(bold=True)
@@ -211,20 +220,38 @@ def generate_excel_report(
     ws5.cell(row=3, column=3, value=L["std_headers"][2]).font = Font(bold=True)
     style_header(ws5, 3, 3)
 
+    eng = engineering or {}
+    has_pipe = bool(eng.get("pipe"))
+    has_flange = bool(eng.get("flange") or has_pipe)
+    has_ex = bool(eng.get("ex"))
+    has_sil = bool(eng.get("sil"))
+    has_unc = bool(eng.get("uncertainty"))
+    has_gas = bool(eng.get("gas"))
+    has_meter = bool(eng.get("meter_details"))
+
     standards = [
-        ("ASME B31.3", "✓", L["std_notes"]["pipe"]),
-        ("ASME B16.5", "✓", L["std_notes"]["flange"]),
+        ("ASME B31.3", "✓" if has_pipe else "—", L["std_notes"]["pipe"]),
+        ("ASME B16.5", "✓" if has_flange else "—", L["std_notes"]["flange"]),
         ("ISO 15156 / NACE MR0175", "✓" if requirements.get("h2s") else "—", L["std_notes"]["sour"]),
-        ("IEC 60079-10-1", "✓", L["std_notes"]["ex"]),
-        ("IEC 61511", "✓", L["std_notes"]["sil"]),
-        ("ISO 5168", "✓", L["std_notes"]["unc"]),
-        ("ISO 6976", "✓", L["std_notes"]["hv"]),
+        ("IEC 60079-10-1", "✓" if has_ex else "—", L["std_notes"]["ex"]),
+        ("IEC 61511", "✓" if has_sil else "—", L["std_notes"]["sil"]),
+        ("ISO 5168", "✓" if has_unc else "—", L["std_notes"]["unc"]),
+        ("ISO 6976", "✓" if has_gas else "—", L["std_notes"]["hv"]),
     ]
-    meter_standards = {"ultrasonic": "AGA 9 / ISO 17089", "orifice": "ISO 5167-2 / AGA 3",
-                        "turbine": "AGA 7 / ISO 9951", "coriolis": "AGA 11 / ISO 10790",
-                        "vortex": "ISO 17089-2", "positive_displacement": "API MPMS Ch.4"}
+    meter_standards = {
+        "ultrasonic": "AGA 9 / ISO 17089",
+        "orifice": "ISO 5167-2 / AGA 3",
+        "turbine": "AGA 7 / ISO 9951",
+        "coriolis": "AGA 11 / ISO 10790",
+        "vortex": "ISO/TR 12764",
+        "positive_displacement": "API MPMS Ch.5 / OIML R137",
+        "pd_meter": "API MPMS Ch.5 / OIML R137",
+        "v_cone": "ISO 5167-5",
+        "vcone": "ISO 5167-5",
+        "venturi": "ISO 5167-4",
+    }
     if selected_meter.meter_key in meter_standards:
-        standards.insert(0, (meter_standards[selected_meter.meter_key], "✓", L["std_notes"]["meter_std"]))
+        standards.insert(0, (meter_standards[selected_meter.meter_key], "✓" if has_meter else "—", L["std_notes"]["meter_std"]))
 
     for i, (std, status, note) in enumerate(standards, 4):
         ws5.cell(row=i, column=1, value=std)
